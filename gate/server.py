@@ -56,7 +56,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     add("--web", type=Path, metavar="FOLDER",
         help="serve the browser client that is in this folder (default: none)")
     add("--site", type=Path, metavar="FOLDER",
-        help="and the web site that is in this folder, under /site/ (default: none)")
+        help="and the web site that is in this folder; the game is at /play/ then (default: none)")
     add("--web-port", type=int, default=WEB_PORT, metavar="PORT",
         help="the port for browsers, for all channels (default: %(default)s)")
     add("--tls-cert", type=Path, metavar="PEM",

@@ -42,10 +42,10 @@ class WebTest(ServerTest):
         """All of them through one connection."""
         reader, writer = await asyncio.open_connection(self.host, WEB_PORT)
         self.addCleanup(writer.close)
-        status, headers, page = await self.ask(reader, writer, "/")
+        status, headers, page = await self.ask(reader, writer, "/play/")
         self.assertEqual((status, page), (200, b"<title>Tetris</title>"))
         self.assertEqual(headers["Content-Type"], "text/html; charset=utf-8")
-        status, _, _ = await self.ask(reader, writer, "/", If_None_Match=headers["ETag"])
+        status, _, _ = await self.ask(reader, writer, "/play/", If_None_Match=headers["ETag"])
         self.assertEqual(status, 304)
         status, headers, script = await self.ask(reader, writer, "/big.js?1")
         self.assertEqual((status, len(script)), (200, 200_000))
@@ -54,20 +54,21 @@ class WebTest(ServerTest):
         self.assertEqual((status, headers["Content-Length"]), (200, "200000"))
         _, _, table = await self.ask(reader, writer, "/messages.txt")
         self.assertIn(b"\nChatting_ChatStringToS ", table)
-        for path in "/nothing", "/../secret", "/%2e%2e/secret", "//etc/passwd", "/15001":
+        for path in "/nothing", "/../secret", "/%2e%2e/secret", "//etc/passwd", "/15001", "/.git/config":
             self.assertEqual((await self.ask(reader, writer, path))[0], 404, path)
 
     async def test_the_web_site(self):
-        """Its pages are under /site/, and what it asks is still sent to /site."""
+        """It is what an address shows, and what it asks is sent to /site, where it once was."""
         reader, writer = await asyncio.open_connection(self.host, WEB_PORT)
         self.addCleanup(writer.close)
-        status, headers, _ = await self.ask(reader, writer, "/site")
-        self.assertEqual((status, headers["Location"]), (301, "/site/"))
-        for path in "/site/", "/site/index.html?1":
+        for path, new in (("/play", "/play/"), ("/site", "/"), ("/site/", "/"),
+                          ("/site/poll.html?id=7", "/poll.html?id=7"),
+                          ("/site//a.example", "/a.example"), ("/site/%0d%0aA:%20b", "/%0D%0AA%3A%20b")):
+            status, headers, _ = await self.ask(reader, writer, path)
+            self.assertEqual((status, headers["Location"]), (301, new))
+        for path in "/", "/index.html?1":
             self.assertEqual((await self.ask(reader, writer, path))[::2],
                              (200, b"<title>The site</title>"))
-        for path in "/site/big.js", "/site/.git/config", "/site/../secret", "/site//etc/passwd":
-            self.assertEqual((await self.ask(reader, writer, path))[0], 404, path)
         writer.write(b'POST /site HTTP/1.1\r\nContent-Length: 11\r\n\r\n{"op":"me"}')
         head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), TIMEOUT)
         self.assertIn(b"200 OK", head)

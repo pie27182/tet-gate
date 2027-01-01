@@ -53,7 +53,12 @@ class SiteTest(ServerTest):
         self.assertEqual((await self.ask("me", session))["me"]["tp"], 1000)
         await self.account(op="register", name="bobby", password="test-pass-1")
         reply = await self.ask("log in", name="bobby", password="test-pass-1")
-        self.assertIn("nickname", reply["error"])
+        self.assertEqual(reply["error"], "choose a nickname")
+        for nickname in "alice", "no", "a b c d":
+            reply = await self.ask("log in", name="bobby", password="test-pass-1", nickname=nickname)
+            self.assertIn("taken", reply["error"])
+        reply = await self.ask("log in", name="bobby", password="test-pass-1", nickname="Robert")
+        self.assertEqual(reply["me"]["name"], "Robert")
         self.assertEqual(await self.ask("log out", session), {})
         for wrong in "", session, 7, [session]:
             self.assertIn("error", await self.ask("me", wrong))
@@ -66,6 +71,20 @@ class SiteTest(ServerTest):
         self.assertEqual(reply["error"], "wrong name or password")
         reply = await self.ask("log in", name="alice", password="test-pass-1")
         self.assertIn("too many", reply["error"])
+
+    async def test_a_new_player(self):
+        carol = dict(name="carol", password="test-pass-1", gender="F")
+        for wrong in (dict(nickname="no"), dict(nickname=7), dict(nickname="Carol", gender="x"),
+                      dict(nickname="Carol", password="short")):
+            self.assertIn("error", await self.ask("sign up", **carol | wrong))
+        reply = await self.ask("sign up", **carol, nickname="Carol")
+        self.assertEqual(reply["me"]["name"], "Carol")
+        self.assertEqual((await self.ask("sign up", **carol, nickname="Carla"))["error"],
+                         "name taken")
+        ticket = await self.ask("play", reply["session"])
+        store = self.lobby.store
+        self.assertEqual(store.ticket_session(ticket["name"], ticket["ticket"])[1:3], ("F", "Carol"))
+        self.assertEqual(await self.ask("play"), {"error": "log in"})
 
     async def test_a_school(self):
         alice, bob = await self.log_in("alice"), await self.log_in("bobby")

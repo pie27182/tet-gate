@@ -1,7 +1,10 @@
 """What a web site (tet-site) asks for: POST /site, with JSON each way.
 
     {"op": "log in", "name": "alice", "password": "..."}        -> {"session": "...", "me": {...}}
+    {"op": "sign up", "name": "alice", "password": "...", "gender": "F", "nickname": "Alice"}
+                                                                the same, for a new player
     {"op": "me", "session": "..."}                              the own page
+    {"op": "play", "session": "..."}                            -> {"name": "alice", "ticket": "..."}
     {"op": "enrol", "session": "...", "kind": "high", "name": "..."}
     {"error": "..."}                                            what is wrong
 
@@ -21,10 +24,12 @@ from naegong.settings import ATTENDANCE, SCHOOL_DAYS, STAMP_GAMES
 
 from .accounts import Accounts
 from .board import BOARDS, LINE, PAGE, Post
+from .channel import valid
 from .settings import MESSAGE_LENGTH, POSTS_PAUSE, SESSION_HOURS, TEXT_LENGTH, TITLE_LENGTH
 
 FOUND = 50                      # schools that a search shows
 GRAPH_DAYS = 14                 # of the family's 내공
+NO_NICKNAME = "this nickname is taken, or not of 4 to 12 letters and digits"
 NAMES = {code: product.name for product in PRODUCTS.values() for code in product.items
          if len(product.items) == 1}
 
@@ -36,11 +41,11 @@ class Wrong(Exception):
 class Site:
     OPEN = {"schools", "students", "board", "topic", "polls"}       # for everybody
     OWN = {"me", "player", "enrol", "attend", "post", "reply", "like", "hide", "vote", "buy", "gift",
-           "log_out"}
+           "play", "log_out"}
 
     def __init__(self, store, accounts: Accounts, refresh):
         self.store, self.accounts, self.refresh = store, accounts, refresh
-        self.sessions: dict[str, tuple[str, float]] = {}            # the player, and until when
+        self.sessions: dict[str, tuple[str, str, float]] = {}       # the player, its account, until when
         self.posted: dict[str, float] = {}                          # when a player wrote last
 
     async def answer(self, text: bytes, address: str) -> dict:
@@ -48,8 +53,8 @@ class Site:
             request = json.loads(text)
             op = request.pop("op").replace(" ", "_")
             session = request.pop("session", "")
-            if op == "log_in":
-                return await self.log_in(address, **request)
+            if op in ("log_in", "sign_up"):
+                return await getattr(self, op)(address, **request)
             if op in self.OPEN:
                 return getattr(self, op)(self.player_of(session), **request)
             if op not in self.OWN:
@@ -60,6 +65,9 @@ class Site:
             if op == "log_out":
                 del self.sessions[session]
                 return {}
+            if op == "play":
+                account = self.sessions[session][1]
+                return dict(name=account, ticket=self.store.new_ticket(account, key))
             return getattr(self, op)(key, **request)
         except Wrong as wrong:
             return dict(error=str(wrong))
@@ -70,20 +78,33 @@ class Site:
 
     # ---- who it is
 
-    async def log_in(self, address: str, name: str, password: str) -> dict:
+    async def sign_up(self, address: str, name: str, password: str, gender: str, nickname: str
+                      ) -> dict:
+        if not valid(nickname) or self.store.account_of(nickname):
+            raise Wrong(NO_NICKNAME)            # before there is an account
+        _, error = await self.accounts.check(address, self.accounts.register, name, password, gender)
+        if error:
+            raise Wrong(error)
+        return await self.log_in(address, name, password, nickname)
+
+    async def log_in(self, address: str, name: str, password: str, nickname: str = "") -> dict:
+        """The nickname is only for who has none yet, and then it is needed."""
         key, error = await self.accounts.check(address, self.accounts.log_in, name, password)
         if error:
             raise Wrong(error)
         if not self.store.nickname(key):
-            raise Wrong("choose a nickname in the game first")
+            if not nickname:
+                raise Wrong("choose a nickname")
+            if not valid(nickname) or not await self.store.rename(key, nickname):
+                raise Wrong(NO_NICKNAME)
         now = time.time()
-        self.sessions = {each: one for each, one in self.sessions.items() if one[1] > now}
+        self.sessions = {each: one for each, one in self.sessions.items() if one[2] > now}
         session = secrets.token_hex(16)
-        self.sessions[session] = key, now + SESSION_HOURS * 3600
+        self.sessions[session] = key, name, now + SESSION_HOURS * 3600
         return dict(session=session, **self.me(key))
 
     def player_of(self, session: str) -> str:
-        key, until = self.sessions.get(session, ("", 0))
+        key, _, until = self.sessions.get(session, ("", "", 0))
         return key if until > time.time() and self.store.known(key) else ""
 
     def deed(self, key: str, words: str) -> None:

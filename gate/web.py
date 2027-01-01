@@ -5,7 +5,8 @@ A WebSocket to /15001 is a connection to port 15001, and so on for every channel
 this one address. The service reads and writes the same bytes as ever; what it writes at once
 comes as one message. /messages.txt is the server's own table of messages, for the client to read
 them by, /ranks.json tells a web site of anybody (tet-site) who plays here and how well. What is
-sent to /site is for site.py; the pages under /site/ are the web site itself, if it is here, too.
+sent to /site is for site.py. If the web site itself is here, too, it is what an address shows, and
+the game is at /play/.
 """
 import asyncio
 import hashlib
@@ -16,7 +17,7 @@ from itertools import cycle
 from operator import xor
 from pathlib import Path
 from typing import Callable
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import hgwire
 from hgwire import U32, ProtocolError
@@ -48,7 +49,8 @@ class Door:
                 method, target, _ = request.split(" ")
             except (ValueError, asyncio.LimitOverrunError):
                 raise ProtocolError("not HTTP") from None
-            path = unquote(target.partition("?")[0]).lstrip("/")
+            path, mark, query = target.partition("?")
+            path = unquote(path).lstrip("/")
             headers = {name.lower(): value.strip()
                        for name, _, value in (line.partition(":") for line in lines)}
             if "sec-websocket-key" in headers:
@@ -62,22 +64,19 @@ class Door:
                 said = await asyncio.wait_for(reader.readexactly(int(size)), PATIENCE)
                 send_json(writer, await self.site(said, address_of(writer, headers)))
                 continue
+            if self.pages and (path in ("site", "play") or path.startswith("site/")):
+                new = "play/" if path == "play" else path[len("site"):].lstrip("/")    # as it was
+                answer(writer, "301 Moved Permanently", Location=f"/{quote(new)}{mark}{query}",
+                       Content_Length=0)
+                continue
             await self.send_file(path, headers.get("if-none-match"), method != "HEAD", writer)
 
     async def send_file(self, path: str, known: str | None, wanted: bool, writer) -> None:
-        folder, name = self.folder, path
-        if self.pages and path == "site":       # its pages name their files from /site/ on
-            answer(writer, "301 Moved Permanently", Location="/site/", Content_Length=0)
-            return
-        if self.pages and path.startswith("site/"):
-            folder, name = self.pages, path.removeprefix("site/")
-        file = (folder / (name or "index.html")).resolve()
-        if path == TABLE.name:
-            file = TABLE
-        elif path == "ranks.json":
+        if path == "ranks.json":
             send_json(writer, self.ranks(), wanted)
             return
-        elif "/." in f"/{name}" or not file.is_relative_to(folder) or not file.is_file():
+        file = self.find_file(path)
+        if not file:
             answer(writer, "404 Not Found", Content_Length=0)
             return
         about = file.stat()
@@ -92,6 +91,18 @@ class Door:
             while wanted and (part := content.read(1 << 16)):
                 writer.write(part)
                 await writer.drain()
+
+    def find_file(self, path: str) -> Path | None:
+        if path == TABLE.name:
+            return TABLE
+        folders = [self.pages, self.folder] if self.pages else [self.folder]
+        if self.pages and path == "play/":
+            folders, path = [self.folder], ""
+        for folder in folders:
+            file = (folder / (path or "index.html")).resolve()
+            if "/." not in f"/{path}" and file.is_relative_to(folder) and file.is_file():
+                return file
+        return None
 
     async def open_socket(self, path: str, headers: dict[str, str], reader, writer) -> None:
         service = self.find(int(path)) if path.isdecimal() else None
