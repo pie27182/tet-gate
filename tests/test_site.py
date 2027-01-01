@@ -74,6 +74,8 @@ class SiteTest(ServerTest):
 
     async def test_a_new_player(self):
         carol = dict(name="carol", password="test-pass-1", gender="F")
+        self.assertEqual((await self.ask("log in", name="carol", password="test-pass-1"))["error"],
+                         "new ID: choose a nickname")
         for wrong in (dict(nickname="no"), dict(nickname=7), dict(nickname="Carol", gender="x"),
                       dict(nickname="Carol", password="short")):
             self.assertIn("error", await self.ask("sign up", **carol | wrong))

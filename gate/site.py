@@ -90,6 +90,8 @@ class Site:
     async def log_in(self, address: str, name: str, password: str, nickname: str = "") -> dict:
         """The nickname is only for who has none yet, and then it is needed."""
         key, error = await self.accounts.check(address, self.accounts.log_in, name, password)
+        if key and error and not self.store.has_account(name):
+            raise Wrong("new ID: choose a nickname")        # and then sign up
         if error:
             raise Wrong(error)
         if not self.store.nickname(key):
