@@ -9,7 +9,7 @@ rooms, shop, friends, guilds and accounts. Everything that players have is kept 
     mkdir place
     gibo key place/key                      shows the public half
     nano place/places                       a line for every place, see bang
-    gate place --host 0.0.0.0 --tls-cert cert.pem --tls-key key.pem --web dist
+    gate place --host 0.0.0.0 --tls-cert cert.pem --tls-key key.pem --web tet-web/page --site tet-site --web-port 443
 
 A line of `places` for each place, in the same order everywhere:
 
@@ -26,14 +26,15 @@ If a place is gone its channel is, too, and the others go on; if only one is lef
 | 15000 | the list of channels |
 | 15001, 15002 | the first channel; the second has 15003 and 15004, and so on |
 | 15010 | the other places, or what the list says |
-| 8080 | browsers, for all channels |
+| 8080, or `--web-port` | browsers, for all channels: the game at `/`, the web site at `/site/` |
 
 Players come with [tet-launch], which learns here of all places and takes one that is there, or open the address in a
 browser and need nothing else.
 
-[tet-site] is the web site for it. At the same address as the browsers' it reads `/ranks.json`: how many play in each
-channel, and who is best. `/site` is for those who log in there: their page, schools, boards and polls. What they do is a
-record like a game, so every place has it. Only the login is known to one place alone.
+[tet-site] is the web site for it, served here with `--site`, or from anywhere else. It asks the address of the browsers:
+`/ranks.json` says how many play in each channel, and who is best. What it sends to `/site` is for those who log in
+there: their page, schools, boards and polls. What they do is a record like a game, so every place has it. Only the
+login is known to one place alone.
 
 `place/gate.db` has reports, notices and tickets, and can be deleted; `place/records.db` has all that players have.
 

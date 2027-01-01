@@ -24,7 +24,10 @@ class WebTest(ServerTest):
         (self.folder / "site").mkdir()
         (self.folder / "site" / "index.html").write_text("<title>Tetris</title>")
         (self.folder / "site" / "big.js").write_bytes(b"/" * 200_000)
-        self.options = ["--web", str(self.folder / "site")]
+        (self.folder / "pages" / ".git").mkdir(parents=True)
+        (self.folder / "pages" / ".git" / "config").write_text("not for everyone")
+        (self.folder / "pages" / "index.html").write_text("<title>The site</title>")
+        self.options = ["--web", str(self.folder / "site"), "--site", str(self.folder / "pages")]
         await super().asyncSetUp()
 
     async def ask(self, reader, writer, path: str, method: str = "GET", **headers) -> tuple:
@@ -53,6 +56,21 @@ class WebTest(ServerTest):
         self.assertIn(b"\nChatting_ChatStringToS ", table)
         for path in "/nothing", "/../secret", "/%2e%2e/secret", "//etc/passwd", "/15001":
             self.assertEqual((await self.ask(reader, writer, path))[0], 404, path)
+
+    async def test_the_web_site(self):
+        """Its pages are under /site/, and what it asks is still sent to /site."""
+        reader, writer = await asyncio.open_connection(self.host, WEB_PORT)
+        self.addCleanup(writer.close)
+        status, headers, _ = await self.ask(reader, writer, "/site")
+        self.assertEqual((status, headers["Location"]), (301, "/site/"))
+        for path in "/site/", "/site/index.html?1":
+            self.assertEqual((await self.ask(reader, writer, path))[::2],
+                             (200, b"<title>The site</title>"))
+        for path in "/site/big.js", "/site/.git/config", "/site/../secret", "/site//etc/passwd":
+            self.assertEqual((await self.ask(reader, writer, path))[0], 404, path)
+        writer.write(b'POST /site HTTP/1.1\r\nContent-Length: 11\r\n\r\n{"op":"me"}')
+        head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), TIMEOUT)
+        self.assertIn(b"200 OK", head)
 
     async def test_ranks(self):
         """For a web site: nobody who has not played is in them."""
