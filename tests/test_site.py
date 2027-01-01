@@ -92,6 +92,25 @@ class SiteTest(ServerTest):
         self.assertEqual(ranks["schools"]["high"][0]["best"], ["bobby", "alice"])
         self.assertEqual(ranks["hall"]["2026-01"]["high"][0]["points"], 2)
 
+    async def test_the_shop(self):
+        alice, bob = await self.log_in("alice"), await self.log_in("bobby")
+        me = (await self.ask("buy", alice, code="PF0HT10004D003"))["me"]
+        self.assertEqual((me["tp"], [item["name"] for item in me["items"]]),
+                         (750, ["unlimited hold"]))
+        reply = await self.ask("gift", alice, code="PF0HT10005D007", to="bobby",
+                               message=" For\n you ")
+        self.assertEqual(reply["me"]["tp"], 400)
+        gift, = (await self.ask("me", bob))["me"]["gifts"]
+        self.assertEqual(gift, dict(name="next", sender="alice", message="For you"))
+        for op, words in (("buy", dict(code="PF0HT10004D030")), ("buy", dict(code="x 1")),
+                          ("buy", dict(code="PM0HT10002D030")), ("buy", dict(code=7)),
+                          ("gift", dict(code="PF0TT10015C001", to="bobby")),
+                          ("gift", dict(code="PF0HT10004D003", to="nobody")),
+                          ("gift", dict(code="PF0HT10004D003", to="bobby", message="x" * 300))):
+            self.assertIn("error", await self.ask(op, alice, **words), words)
+        self.assertIn("error", await self.ask("buy", "", code="PF0HT10004D003"))
+        self.assertEqual((await self.ask("me", alice))["me"]["tp"], 400)
+
     async def test_attendance_and_the_family(self):
         alice, bob = await self.log_in("alice"), await self.log_in("bobby")
         profile = self.lobby.store.book.players[self.key("alice")].profile
