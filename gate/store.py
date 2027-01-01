@@ -111,6 +111,9 @@ class Store:
         """False if the name is taken."""
         return await self._name(key, f"@{account}", f"enter {gender} {account}")
 
+    def has_account(self, account: str) -> bool:
+        return f"@{account}" in self.book.names
+
     async def rename(self, key: str, nickname: str) -> bool:
         """False if another player has the nickname, or this one may not change its own."""
         return await self._name(key, nickname, f"name {nickname}")
