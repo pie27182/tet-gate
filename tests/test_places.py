@@ -72,6 +72,7 @@ class PlacesTest(ServerTest):
                 await self.until(lambda: self.lobby.store.account_of("Bobby"))
                 _, a_reads, a_writes = await self.ask(ACCOUNTS_PORT, op="friends", name="alice",
                                                       ticket=self.ticket("alice"))
+                self.assertEqual(reply["servers"], [self.host, self.host])
                 _, b_reads, b_writes = await self.ask(ACCOUNTS_PORT + 1, op="friends", name="bobby",
                                                       ticket=reply["ticket"])
 

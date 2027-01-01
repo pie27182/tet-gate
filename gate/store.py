@@ -88,6 +88,12 @@ class Store:
                 for number, (key, address) in enumerate(self.place.places.items(), 1)
                 if key == self.place.key or key in self.net.links}
 
+    @property
+    def hosts(self) -> list[str]:
+        """Of all places that are not gone for good."""
+        hosts = (address.rpartition(":")[0] for address in self.place.places.values())
+        return [host for host in hosts if host]
+
     def host_of(self, port: int) -> str | None:
         """That of the channel that has this port."""
         return self.channels().get((port - CHANNEL_PORT) // 2 + 1, (None,))[0]

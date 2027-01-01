@@ -3,9 +3,11 @@
     {"op": "register", "name": "alice", "password": "...", "gender": "F"}
     {"op": "login", "name": "alice", "password": "..."}
     {"op": "friends", "name": "alice", "ticket": "..."}         the rest is in friends.py
-    {"ok": true, "ticket": "..."}   or   {"ok": false, "error": "..."}
+    {"ok": true, "ticket": "...", "servers": ["play.example.org", ...]}
+    {"ok": false, "error": "..."}
 
-The launcher starts the client with the ticket, and the client shows it when it enters a channel.
+"servers" are all places: the launcher goes to another one if this one is not there. It starts the
+client with the ticket, and the client shows it when it enters a channel.
 Whoever listens on the network can read it there, as the client's cipher has no secret: so it
 expires, and passwords go nowhere but here, through TLS on a public server.
 """
@@ -55,7 +57,7 @@ class Accounts:
         else:
             ticket = request.get("ticket") or self.store.new_ticket(
                 request["name"], key, shared_piece_bag=capability is not None)
-            reply = dict(ok=True, ticket=ticket)
+            reply = dict(ok=True, ticket=ticket, servers=self.store.hosts)
             if capability is not None:
                 reply["launcher"] = capability
         writer.write(json.dumps(reply).encode() + b"\n")

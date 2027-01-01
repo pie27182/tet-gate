@@ -26,7 +26,7 @@ If a place is gone its channel is, too, and the others go on; if only one is lef
 | 15010 | the other places, or what the list says |
 | 8080 | browsers, for all channels |
 
-Players come with the launcher of tet4-server, or open the address in a browser and need nothing else.
+Players come with [tet-launch], which learns here of all places and takes one that is there, or open the address in a browser and need nothing else.
 
 `python -m gate.admin --place place grant-tp NICKNAME 500` and the like are for the operator. `place/gate.db`
 has reports, notices and tickets, and can be deleted; `place/records.db` has all that players have.
@@ -54,5 +54,6 @@ Needs Python 3.10 or later, [bang] and [hgwire], and nothing else:
     pip install git+https://github.com/pie27182/tet-gate
 
 [tet4-server]: https://github.com/pie27182/tet4-server
+[tet-launch]: https://github.com/pie27182/tet-launch
 [bang]: https://github.com/pie27182/tet-bang
 [hgwire]: https://github.com/pie27182/tet-hgwire
