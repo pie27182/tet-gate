@@ -3,8 +3,10 @@ import argparse
 import json
 import re
 import sqlite3
+import time
 from contextlib import closing
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
 
 from bang import Place
@@ -35,7 +37,24 @@ def whole(text: str) -> int:
     return value
 
 
+def moment(text: str) -> int:
+    """2027-02-05T20:00, by this computer's clock, or with a zone: 2027-02-05T20:00+09:00."""
+    return int(datetime.fromisoformat(text).timestamp())
+
+
+def write_down(folder: Path, table: str, **row: str) -> None:
+    """For gate, which looks every few seconds while it runs."""
+    with closing(sqlite3.connect(folder / "gate.db", timeout=10)) as db, db:
+        db.executescript(SCHEMA)
+        db.execute(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+                   tuple(row.values()))
+
+
 def run(folder: Path, args: argparse.Namespace) -> None:
+    if args.command == "notice":
+        write_down(folder, "notices", text=args.text)
+        print("It is shown in a few seconds, if gate runs.")
+        return
     place = Place(folder)
     key = place.ledger.book.names.get(args.nickname)
     if key is None or args.nickname.startswith("@"):
@@ -61,11 +80,13 @@ def run(folder: Path, args: argparse.Namespace) -> None:
         words = f"poll {args.days} {LINE.join([args.question, *args.choices])}"
     elif args.command == "remove":
         words = f"remove {args.id}"
+    elif args.command == "event":
+        if not time.time() + 60 < args.begin < args.end:
+            raise ValueError("An event begins in a minute at the earliest, and ends after that.")
+        words = f"event {args.what} {args.times} {args.begin} {args.end}"
     else:
         words = f"{args.command} {args.amount}"
-    with closing(sqlite3.connect(folder / "gate.db", timeout=10)) as db, db:
-        db.executescript(SCHEMA)
-        db.execute("INSERT INTO grants (name, words) VALUES (?, ?)", (args.nickname, words))
+    write_down(folder, "grants", name=args.nickname, words=words)
     print(f"{args.nickname}: {words}. It is given in a few seconds, or as soon as gate runs.")
 
 
@@ -95,6 +116,13 @@ def main(argv: list[str] | None = None) -> None:
         for argument in ("nickname", *arguments):
             site.add_argument(argument, type=positive if argument == "days" else str,
                               nargs="+" if argument == "choices" else None)
+    event = commands.add_parser("event", help="let the games that begin in a time bring more")
+    event.add_argument("nickname", help="who makes it")
+    event.add_argument("what", choices=("tp", "rating"), help="rating: the 내공 that is won")
+    event.add_argument("times", type=int, choices=range(2, 10))
+    event.add_argument("begin", type=moment, help="2027-02-05T20:00, by this computer's clock")
+    event.add_argument("end", type=moment)
+    commands.add_parser("notice", help="show a text to everyone online").add_argument("text")
     args = parser.parse_args(argv)
     if args.command == "catalog":
         for code, product in CATALOG.items():

@@ -37,7 +37,7 @@ def make_places(folder: Path, host: str, number: int) -> list[Path]:
 
 
 def as_lists(value):
-    """tet4-server has lists where hgwire has tuples and bytes, and so have these tests."""
+    """The tests compare lists. hgwire has tuples and bytes in their place."""
     if isinstance(value, SimpleNamespace):
         return SimpleNamespace(**{name: as_lists(each) for name, each in vars(value).items()})
     return [as_lists(each) for each in value] if isinstance(value, (tuple, bytes)) else value
