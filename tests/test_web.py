@@ -7,6 +7,7 @@ from unittest import mock
 
 from hgwire import U32, pack, unframe
 from hgwire.wire import read as read_frame
+from naegong.profile import Record, Solo
 
 from gate import server
 from gate.settings import ACCOUNTS_PORT, DIRECTORY_PORT, FAILED_LOGINS, WEB_PORT
@@ -52,6 +53,23 @@ class WebTest(ServerTest):
         self.assertIn(b"\nChatting_ChatStringToS ", table)
         for path in "/nothing", "/../secret", "/%2e%2e/secret", "//etc/passwd", "/15001":
             self.assertEqual((await self.ask(reader, writer, path))[0], 404, path)
+
+    async def test_ranks(self):
+        """For a web site: nobody who has not played is in them."""
+        alice, bob = await self.player("alice"), await self.player("bobby")
+        self.change(bob, solo=[Solo(), Solo(1, [[61234, 0]]), Solo(2, [[900, 0], [5, 0]])])
+        self.change(alice, solo=[Solo(), Solo(1, [[50000, 0]]), Solo(1, [[700, 0]])],
+                    record=Record(rating=1200, wins=3, losses=1))
+        reader, writer = await asyncio.open_connection(self.host, WEB_PORT)
+        self.addCleanup(writer.close)
+        status, headers, text = await self.ask(reader, writer, "/ranks.json")
+        self.assertEqual((status, headers["Access-Control-Allow-Origin"]), (200, "*"))
+        self.assertEqual(json.loads(text), {
+            "channels": [{"number": 1, "host": self.host, "players": 2}],
+            "rating": [{"name": "alice", "grade": "평민(하)", "rating": 1200, "wins": 3,
+                        "losses": 1}],
+            "single": {"marathon": [], "forty": [["alice", 50000], ["bobby", 61234]],
+                       "ultra": [["bobby", 900], ["alice", 700]]}})
 
     async def test_what_is_no_request(self):
         reader, writer = await asyncio.open_connection(self.host, WEB_PORT)

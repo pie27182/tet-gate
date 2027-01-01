@@ -4,10 +4,11 @@ as a browser can open no other socket.
 A WebSocket to /15001 is a connection to port 15001, and so on for every channel: a browser needs
 this one address. The service reads and writes the same bytes as ever; what it writes at once
 comes as one message. /messages.txt is the server's own table of messages, for the client to read
-them by.
+them by, and /ranks.json tells a web site of anybody (tet-site) who plays here and how well.
 """
 import asyncio
 import hashlib
+import json
 from base64 import b64encode
 from ipaddress import ip_address
 from itertools import cycle
@@ -30,9 +31,9 @@ TABLE = Path(hgwire.__file__).with_name("messages.txt")
 
 
 class Door:
-    def __init__(self, folder: Path, find: Callable):
-        """find tells the service of a port, or None."""
-        self.folder, self.find = folder.resolve(), find
+    def __init__(self, folder: Path, find: Callable, ranks: Callable = dict):
+        """find tells the service of a port, or None; ranks what is in ranks.json."""
+        self.folder, self.find, self.ranks = folder.resolve(), find, ranks
 
     async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """One request after the other, until one makes a WebSocket of the connection."""
@@ -54,6 +55,13 @@ class Door:
         file = (self.folder / (path or "index.html")).resolve()
         if path == TABLE.name:
             file = TABLE
+        elif path == "ranks.json":
+            text = json.dumps(self.ranks(), ensure_ascii=False).encode()
+            answer(writer, "200 OK", Access_Control_Allow_Origin="*", Cache_Control="no-cache",
+                   Content_Type="application/json", Content_Length=len(text))
+            if wanted:
+                writer.write(text)
+            return
         elif not file.is_relative_to(self.folder) or not file.is_file():
             answer(writer, "404 Not Found", Content_Length=0)
             return
