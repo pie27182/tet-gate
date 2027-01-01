@@ -23,6 +23,7 @@ def begin(match: Match) -> None:
         seat_of(player, player.seat + 1, match.teams[player])
         for player in players], match.host.seat + 1 if match.host in match.teams else 0)
     match.seats = dict(zip(players, match.record.seats))
+    match.events = place.ledger.book.events_at(when)
 
 
 def out(match: Match, player: Client) -> None:

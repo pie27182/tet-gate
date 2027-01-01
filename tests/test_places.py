@@ -127,9 +127,13 @@ class PlacesTest(ServerTest):
         alice = await self.player("alice", "Alice")
         for words in (["grant-tp", "Alice", "500"], ["grant-cubes", "Alice", "2"],
                       ["grant-item", "Alice", "pf0ht10005d003"],
-                      ["set-school", "Alice", "서울고등학교!", "3"]):
+                      ["set-school", "Alice", "서울고등학교!", "3"], ["notice", "Hello"],
+                      ["event", "Alice", "tp", "2", "2099-02-05T20:00+09:00",
+                       "2099-02-05T23:00+09:00"]):
             admin.main(["--place", str(self.places[0]), *words])
-        for words in (["grant-tp", "Nobody", "5"], ["grant-item", "Alice", "PX"]):
+        for words in (["grant-tp", "Nobody", "5"], ["grant-item", "Alice", "PX"],
+                      ["event", "Alice", "tp", "2", "tomorrow", "2099-02-05"],
+                      ["event", "Alice", "tp", "2", "2026-02-05", "2099-02-05"]):
             with self.assertRaises(SystemExit):
                 admin.main(["--place", str(self.places[0]), *words])
         channel.call_the_roll(self.lobby)
@@ -137,3 +141,5 @@ class PlacesTest(ServerTest):
         own = self.online("alice").profile
         self.assertEqual((own.cubes, own.school, own.school_rank, list(own.items)),
                          (2, "서울고등학교", 3, ["T10005"]))
+        self.assertEqual(self.lobby.store.book.events, [("tp", 2, 4073972400, 4073983200)])
+        self.assertEqual((await alice.lobby.hear("Notice_NoticeToC")).text, "Hello")

@@ -8,7 +8,7 @@ from unittest import mock
 from hgwire import U32, frame, pack, unframe
 from hgwire.cipher import encrypt_all
 from hgwire.wire import read as read_frame
-from naegong import match
+from naegong import Event, match
 from naegong.goods import GRADE_EMBLEM
 from naegong.profile import Item, Record
 from naegong.settings import DAILY_POINTS, DAILY_ROOMS, LEAVE_LOSS, START_POINTS
@@ -607,6 +607,17 @@ class GameTest(ServerTest):
         news = [await alice.lobby.hear("Channel_OrderTypeRefreshMemberToC") for _ in range(2)]
         self.assertEqual({each.member: (each.plays, each.wins, each.rating) for each in news},
                          {"alice": (1, 0, 5), "bobby": (1, 1, 10)})
+
+    async def test_a_game_during_an_event(self):
+        alice, bob = players = await self.in_room("alice", "bobby")
+        self.lobby.store.book.events.append(Event("tp", 3, 0, 1 << 32))
+        await self.start(players)
+        for player in players:
+            await player.die()
+        rows = (await bob.room.hear("Room_OrderTypeLetsGameEndTetrisToC")).reports
+        self.assertEqual([(row.member, row.rating_after, row.tp) for row in rows],
+                         [("bobby", 10, 18), ("alice", 5, 15)])
+        self.assertEqual(self.online("bobby").profile.points, START_POINTS + 18)
 
     async def test_a_player_out_early_sees_its_rating(self):
         alice, bob, carol = players = await self.in_room("alice", "bobby", "carol")
