@@ -1,5 +1,5 @@
 """What the lobby asks for and tells: the players, who is where, tickets. All of it is the same in
-every place (bang): what players have is counted from records, and the rest goes from place to place."""
+every place (bang): what players have is counted from records, and the rest goes around."""
 import asyncio
 import hashlib
 import json

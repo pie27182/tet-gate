@@ -1,8 +1,8 @@
 """gate FOLDER [--host ADDRESS] [--web FOLDER] ...: a place for the players of Hangame Tetris.
 
 FOLDER is a place as bang has it, with "key" and "places". It is one channel of the game, and its
-number is that of its line in "places". The channels of all places are in the list that players get, and
-everything that they have is the same in all."""
+number is that of its line in "places". The channels of all places are in the list that players get,
+and everything that they have is the same in all."""
 import argparse
 import asyncio
 import logging
