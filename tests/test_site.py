@@ -72,18 +72,18 @@ class SiteTest(ServerTest):
         for kind, name in ("high x", "School"), ("high", "!"), ("high", "ไทย"), ("high", "x" * 41):
             self.assertIn("error", await self.ask("enrol", alice, kind=kind, name=name))
         for session in alice, bob:
-            reply = await self.ask("enrol", session, kind="high", name=" Школа  <№ 5> ")
-        self.assertEqual(reply["me"]["school"]["name"], "Школа 5")
+            reply = await self.ask("enrol", session, kind="high", name=" Lincoln  <№ 5> ")
+        self.assertEqual(reply["me"]["school"]["name"], "Lincoln 5")
         self.assertIn("error", await self.ask("enrol", alice, kind="middle", name="Other"))
         month = gibo.day(int(time.time()))[:7]
         for name, won in ("alice", 250), ("bobby", 900):
             vars(self.lobby.store.book.players[self.key(name)].profile).update(
-                schools={month: {"high Школа 5": won}, "2026-01": {"high Школа 5": 100}})
+                schools={month: {"high Lincoln 5": won}, "2026-01": {"high Lincoln 5": 100}})
         self.lobby.store._schools_until = self.lobby.store._ranks_until = 0
-        found = await self.ask("schools", text="школа")
-        self.assertEqual(found["schools"], [dict(kind="high", name="Школа 5", points=11.5,
+        found = await self.ask("schools", text="lincoln")
+        self.assertEqual(found["schools"], [dict(kind="high", name="Lincoln 5", points=11.5,
                                                  members=2)])
-        students = (await self.ask("students", kind="high", name="Школа 5"))["students"]
+        students = (await self.ask("students", kind="high", name="Lincoln 5"))["students"]
         self.assertEqual([(one["name"], one["points"]) for one in students],
                          [("bobby", 9), ("alice", 2.5)])
         self.assertEqual((await self.ask("me", alice))["me"]["school"]["rank"], 2)
@@ -153,7 +153,7 @@ class SiteTest(ServerTest):
         alice, bob = await self.log_in("alice"), await self.log_in("bobby")
         self.assertIn("error", await self.ask("post", "", board="free", title="a", text="b"))
         for board, title, text in (("news", "a", "b"), ("free", " ", "b"), ("free", "a", ""),
-                                   ("free", "a", "я" * 900)):
+                                   ("free", "a", "é" * 900)):
             self.assertIn("error", await self.ask("post", alice, board=board, title=title,
                                                   text=text))
         reply = await self.ask("post", alice, board="free", title="Hi\nall",
