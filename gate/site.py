@@ -100,18 +100,18 @@ class Site:
             wins=record.wins, losses=record.losses, speed=record.speed,
             attack=record.attack_speed, combo=record.max_combo, tp=profile.points,
             cubes=profile.cubes, guild=profile.guild,
-            items=[dict(name=NAMES.get(code, code), count=item.count,
+            items=[dict(code=code, name=NAMES.get(code, code), count=item.count,
                         until=item.end if 0 < item.end < FOR_EVER else 0)
                    for code, item in profile.items.items()],
-            gifts=[dict(name=PRODUCTS[gift.code].name, sender=gift.sender, message=gift.message)
-                   for gift in profile.gifts],
+            gifts=[dict(code=gift.code, name=PRODUCTS[gift.code].name, sender=gift.sender,
+                        message=gift.message) for gift in profile.gifts],
             school=dict(kind=profile.school_kind, name=profile.school,
                         rank=self.store.school_rank(key),
                         free=profile.school_since and profile.school_since + SCHOOL_DAYS * 86400),
             attendance=dict(
                 month=profile.day[:7], days=sorted(int(day[8:]) for day in month),
                 stamps=sum(day.games for day in month.values()) // STAMP_GAMES,
-                gifts=[dict(days=days, name=PRODUCTS[code].name, taken=
+                gifts=[dict(days=days, code=code, name=PRODUCTS[code].name, taken=
                             f"{profile.day[:7]} {days}" in profile.attended)
                        for days, code in ATTENDANCE.items()]),
             family=self.family(key)))
