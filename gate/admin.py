@@ -1,0 +1,99 @@
+"""Commands for the operator of a place, on its computer: python -m gate.admin --place FOLDER ..."""
+import argparse
+import json
+import re
+import sqlite3
+from contextlib import closing
+from dataclasses import asdict
+from pathlib import Path
+
+from bang import Place
+from naegong.goods import ADDED_RATING, NO_RATING, PRODUCTS, RECORD_ERASER
+from naegong.profile import Refused
+
+from .store import SCHEMA
+
+MAX_BALANCE = 999_999_999       # as much as a deed can say
+MAX_COUNT = (1 << 32) - 1     # the inventory's item count
+RECORD_ITEMS = {*ADDED_RATING, NO_RATING, RECORD_ERASER}
+CATALOG = {code: product for code, product in PRODUCTS.items()
+           if not product.club and RECORD_ITEMS.isdisjoint(product.items)}
+
+
+def positive(text: str) -> int:
+    value = int(text)
+    if not 0 < value <= MAX_BALANCE:
+        raise argparse.ArgumentTypeError(f"expected a whole number from 1 to {MAX_BALANCE}")
+    return value
+
+
+def whole(text: str) -> int:
+    value = int(text)
+    if not 0 <= value <= MAX_COUNT:
+        raise argparse.ArgumentTypeError(f"expected a whole number from 0 to {MAX_COUNT}")
+    return value
+
+
+def run(folder: Path, args: argparse.Namespace) -> None:
+    place = Place(folder)
+    key = place.ledger.book.names.get(args.nickname)
+    if key is None or args.nickname.startswith("@"):
+        raise ValueError(f"No player with nickname {args.nickname!r}.")
+    profile = place.player(key).profile
+    if args.command == "show":
+        print(json.dumps(dict(nickname=args.nickname, tp=profile.points, cubes=profile.cubes,
+                              items={code: asdict(item) for code, item in profile.items.items()}),
+                         ensure_ascii=False, indent=2))
+        return
+    if args.command == "grant-item":
+        product = CATALOG.get(args.code)
+        if product is None:
+            raise ValueError(f"Product {args.code!r} is unavailable for grants. See catalog.")
+        profile.add(product)
+        words = f"grant-item {product.code}"
+    elif args.command == "set-school":
+        name = re.sub(r"[^\w ]", "", args.name).encode("cp949", "ignore")
+        words = f"school {args.rank} {name.decode('cp949', 'ignore').strip()}"
+    else:
+        words = f"{args.command} {args.amount}"
+    with closing(sqlite3.connect(folder / "gate.db", timeout=10)) as db, db:
+        db.executescript(SCHEMA)
+        db.execute("INSERT INTO grants (name, words) VALUES (?, ?)", (args.nickname, words))
+    print(f"{args.nickname}: {words}. It is given in a few seconds, or as soon as gate runs.")
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--place", type=Path, metavar="FOLDER", help="the place, as gate has it")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("catalog", help="list product codes available for grants")
+    commands.add_parser("show", help="show a player's balances and items").add_argument("nickname")
+    for command, help_text, argument, convert in (
+        ("grant-item", "grant one shop product", "code", str.upper),
+        ("grant-tp", "add TP", "amount", positive),
+        ("grant-cubes", "add Happy Cubes", "amount", positive),
+    ):
+        grant = commands.add_parser(command, help=help_text)
+        grant.add_argument("nickname")
+        grant.add_argument(argument, type=convert)
+    school = commands.add_parser("set-school", help="set a player's school and rank in it")
+    school.add_argument("nickname")
+    school.add_argument("name")
+    school.add_argument("rank", nargs="?", type=whole, default=0)
+    args = parser.parse_args(argv)
+    if args.command == "catalog":
+        for code, product in CATALOG.items():
+            print(f"{code}\t{product.tab}\t{product.name}")
+        return
+    if args.place is None:
+        parser.error("--place is required for this command")
+    try:
+        run(args.place, args)
+    except Refused:
+        parser.exit(1, "Grant refused by the shop's inventory or eligibility rules.\n")
+    except (OSError, ValueError, sqlite3.Error) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

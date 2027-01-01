@@ -1,0 +1,285 @@
+"""What the lobby asks for and tells: the players, who is where, tickets. All of it is the same in
+every place (bang): what players have is counted from records, and the rest goes from place to place."""
+import asyncio
+import hashlib
+import json
+import logging
+import secrets
+import sqlite3
+import time
+from bisect import bisect_left, bisect_right
+
+import gibo
+from bang.net import Net
+from naegong import Profile, Refused
+from naegong.profile import FORTY_LINES
+
+from .settings import CHANNEL_PORT, SCRYPT, TICKET_HOURS
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS tickets (                    -- of the last login of each player
+    key TEXT PRIMARY KEY, hash TEXT NOT NULL, account TEXT NOT NULL,
+    shared INTEGER NOT NULL, expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS reports (                    -- of players by players (신고)
+    time REAL NOT NULL, channel INTEGER NOT NULL, reporter TEXT NOT NULL,
+    reported TEXT NOT NULL, reason TEXT NOT NULL,
+    chat TEXT NOT NULL);                                -- JSON: [time, player, text], ...
+CREATE TABLE IF NOT EXISTS notices (                    -- of the operators, each shown once to
+    id INTEGER PRIMARY KEY AUTOINCREMENT,               -- everyone online, in every place
+    text TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS grants (                     -- of the operators, until they are given
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, words TEXT NOT NULL);
+"""
+
+log = logging.getLogger("gate")
+
+
+def seed_of(account: str, password: str) -> str:
+    """A player is a key, and this is its secret half: who knows the name and the password is the
+    player, in every place. Slow on purpose: call it in a thread."""
+    return hashlib.scrypt(password.encode(), salt=b"tet " + account.encode(), **SCRYPT).hex()
+
+
+class Store:
+    def __init__(self, net: Net):
+        self.net, self.place = net, net.place
+        self.db = sqlite3.connect(self.place.folder / "gate.db", isolation_level=None)
+        self.db.execute("PRAGMA journal_mode = WAL")
+        self.db.executescript(SCHEMA)
+        self.booked: dict[str, list] = {}       # by player: what games that go on have brought
+        self.hears = {"ticket": self._keep_ticket}
+        net.hear = self._hear
+        self.place.news.append(self._look_again)
+        self._asked = self._bests = None
+
+    def close(self) -> None:
+        self.place.news.remove(self._look_again)
+        self.db.close()
+
+    def _hear(self, sender: str, said: dict) -> None:
+        for what, words in said.items():
+            if what in self.hears:
+                self.hears[what](*words)
+
+    def tell_all(self, **said) -> None:
+        for place in self.net.links:
+            self.net.tell(place, said)
+
+    @property
+    def book(self):
+        return self.place.ledger.book
+
+    def _look_again(self, record) -> None:
+        if record.mode in gibo.SINGLE:
+            self._bests = None
+        elif record.deed.startswith(("friend", "part")):
+            self._asked = None
+
+    # ---- channels: one for each place, with the number of its line in the list of places
+
+    @property
+    def number(self) -> int:
+        return list(self.place.places).index(self.place.key) + 1
+
+    def channels(self) -> dict[int, tuple[str, int]]:
+        """The address and the players of each that is there."""
+        return {number: (address.rpartition(":")[0], sum(
+                    len(name) == 64 for name in (
+                        self.net.here if key == self.place.key else self.net.there[key])))
+                for number, (key, address) in enumerate(self.place.places.items(), 1)
+                if key == self.place.key or key in self.net.links}
+
+    def host_of(self, port: int) -> str | None:
+        """That of the channel that has this port."""
+        return self.channels().get((port - CHANNEL_PORT) // 2 + 1, (None,))[0]
+
+    # ---- accounts
+
+    async def add_account(self, account: str, key: str, gender: str) -> bool:
+        """False if the name is taken."""
+        return await self._name(key, f"@{account}", f"enter {gender} {account}")
+
+    async def rename(self, key: str, nickname: str) -> bool:
+        """False if another player has the nickname, or this one may not change its own."""
+        return await self._name(key, nickname, f"name {nickname}")
+
+    async def _name(self, *what: str) -> bool:
+        for _ in range(100):
+            done = await self.net.name(*what)
+            if done is not None:
+                return done
+            await asyncio.sleep(0.2)
+        return False
+
+    def known(self, key: str) -> bool:
+        """Whether there is such a player. Another one may have got the name of its account, when
+        two places did not see each other."""
+        return key in self.book.players
+
+    def new_ticket(self, account: str, key: str, *, shared_piece_bag: bool = False) -> str:
+        """It is good in every place."""
+        ticket = secrets.token_hex(16)
+        words = (key, hashlib.sha256(ticket.encode()).hexdigest(), account,
+                 int(shared_piece_bag), time.time() + TICKET_HOURS * 3600)
+        self._keep_ticket(*words)
+        self.tell_all(ticket=words)
+        return ticket
+
+    def _keep_ticket(self, *words) -> None:
+        self.db.execute("INSERT OR REPLACE INTO tickets VALUES (?, ?, ?, ?, ?)", words)
+
+    def ticket_session(self, account: str, ticket: str) -> tuple[str, str | None, str, bool]:
+        """Whose ticket it is: the key, the gender, None if the ticket is not good, the nickname, ""
+        before it is chosen, and whether the launcher shares pieces."""
+        found = self.db.execute(
+            "SELECT key, shared FROM tickets WHERE hash = ? AND account = ? AND expires > ?",
+            (hashlib.sha256(ticket.encode()).hexdigest(), account, time.time())).fetchone()
+        if not found or not self.known(found[0]):
+            return "", None, "", False
+        return found[0], self.gender(found[0]), self.nickname(found[0]), bool(found[1])
+
+    def account_of(self, nickname: str) -> str | None:
+        return self.book.names.get(nickname) if nickname[:1] != "@" else None
+
+    def nickname(self, key: str) -> str:
+        return self.book.players[key].name
+
+    def gender(self, key: str) -> str:
+        return self.book.players[key].gender
+
+    # ---- who is where
+
+    async def arrive(self, key: str) -> bool:
+        """False if the player is in some channel already."""
+        while not self.net.ready:
+            await asyncio.sleep(0.2)
+        return await self.net.come(key, [self.number, None, None])
+
+    def move(self, key: str, room: int | None = None, options: str | None = None) -> None:
+        """Into a room, or back to the lobby."""
+        self.net.move(key, [self.number, room, options])
+
+    def room(self, key: str) -> int | None:
+        """None: in the lobby, or offline."""
+        return self._where(key)[1]
+
+    def _where(self, key: str) -> list:
+        found = self.net.find(key)
+        return found[1] if found else [None, None, None]
+
+    def depart(self, key: str) -> None:
+        if key in self.net.here:
+            self.net.move(key, None)
+
+    # ---- games that somebody watches
+
+    def show_game(self, room: int, game: dict | None) -> None:
+        """What those who sit it out see of it; None: nobody does, or it is over."""
+        name = f"game {self.number} {room}"
+        if game != self.net.here.get(name):
+            self.net.move(name, game)
+
+    def game(self, key: str) -> dict | None:
+        """The one in the player's room."""
+        channel, room, _ = self._where(key)
+        found = self.net.find(f"game {channel} {room}")
+        return found and found[1]
+
+    # ---- friends
+
+    def asked(self, key: str) -> int:
+        """How many a player has asked, or agreed to."""
+        return len(self.book.players[key].friends)
+
+    def befriend(self, key: str, friend: str) -> bool:
+        """Ask another player, or agree to being asked; whether they are friends now."""
+        self.place.deed(key, f"friend {friend}")
+        return key in self.book.players[friend].friends
+
+    def part(self, key: str, friend: str) -> None:
+        """No friends any more, or never."""
+        players = self.book.players
+        if friend in players[key].friends or key in players[friend].friends:
+            self.place.deed(key, f"part {friend}")
+
+    def friends(self, key: str) -> list[dict]:
+        """Who has asked this player, or agreed to, and where they are."""
+        players = self.book.players
+        if self._asked is None:
+            self._asked = {}
+            for each in players.values():
+                for friend in each.friends:
+                    self._asked.setdefault(friend, []).append(each.key)
+        rows = []
+        for other in self._asked.get(key, ()):
+            channel, room, options = self._where(other)
+            rows.append(dict(
+                event="friend" if other in players[key].friends else "request",
+                id=int(other[:8], 16) >> 1, name=players[other].name, gender=players[other].gender,
+                rating=players[other].profile.record.rating, channel=channel, room=room,
+                options=options))
+        return rows
+
+    # ---- profiles
+
+    def profile(self, key: str) -> Profile:
+        """As it is now, with what games have brought that are not over for everybody."""
+        profile = self.place.player(key).profile
+        for _, bring in self.booked.get(key, ()):
+            bring(profile)
+        return profile
+
+    def deed(self, key: str, words: str) -> None:
+        if not self.place.deed(key, words):
+            raise Refused
+
+    def book_game(self, key: str, match, bring):
+        """What a game brings a player that is out of it, before its record is there."""
+        result = bring(self.profile(key))
+        self.booked.setdefault(key, []).append((match, bring))
+        return result
+
+    def seal(self, match, record) -> None:
+        """The game is over: from now on its record counts."""
+        for key, games in list(self.booked.items()):
+            self.booked[key] = [game for game in games if game[0] is not match]
+            if not self.booked[key]:
+                del self.booked[key]
+        if record:
+            self.place.seal(record)
+
+    def rank(self, mode: int, profile: Profile) -> tuple[int, int]:
+        """The place of a player's best in a Single Mode among everyone's, 0 for none, and how
+        many have one."""
+        if self._bests is None:
+            solos = [player.profile.solo for player in self.book.players.values()]
+            self._bests = [sorted(solo[each].top[0][0] for solo in solos if solo[each].top)
+                           for each in range(3)]
+        bests, top = self._bests[mode], profile.solo[mode].top
+        if not top:
+            return 0, len(bests)
+        if mode == FORTY_LINES:
+            return bisect_left(bests, top[0][0]) + 1, len(bests)
+        return len(bests) - bisect_right(bests, top[0][0]) + 1, len(bests)
+
+    # ---- reports, and what operators do (admin.py)
+
+    def report(self, reporter: str, reported: str, reason: str, chat: list[list[str]]) -> None:
+        self.db.execute("INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?)", (
+            time.time(), self.number, reporter, reported, reason, json.dumps(chat)))
+
+    def notices(self, last: int) -> dict[int, str]:
+        """Those after the last one."""
+        return dict(self.db.execute("SELECT id, text FROM notices WHERE id > ?", (last,)))
+
+    def give_grants(self) -> dict[str, set[str]]:
+        """Does what operators have written down; what each player has got."""
+        given = {}
+        for id, name, words in self.db.execute("SELECT * FROM grants ORDER BY id").fetchall():
+            self.db.execute("DELETE FROM grants WHERE id = ?", (id,))
+            key = self.account_of(name)
+            done = bool(key) and self.place.deed(key, words)
+            log.info("%s for %s: %s", words, name, "done" if done else "NOT done")
+            if done:
+                given.setdefault(key, set()).add(words.partition(" ")[0])
+        return given
