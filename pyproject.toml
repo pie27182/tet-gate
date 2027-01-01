@@ -1,0 +1,21 @@
+[build-system]
+requires = ["flit_core >= 3.4"]
+build-backend = "flit_core.buildapi"
+
+[project]
+name = "tet-gate"
+version = "1"
+description = "The server for the original client of Hangame Tetris and for browsers"
+readme = "README.md"
+license = {file = "LICENSE"}
+requires-python = ">= 3.10"
+dependencies = [
+    "tet-bang @ git+https://github.com/pie27182/tet-bang",
+    "tet-hgwire @ git+https://github.com/pie27182/tet-hgwire",
+]
+
+[project.scripts]
+gate = "gate.server:main"
+
+[tool.flit.module]
+name = "gate"
