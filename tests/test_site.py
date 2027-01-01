@@ -111,6 +111,24 @@ class SiteTest(ServerTest):
         self.assertEqual({row["name"]: (row["days"], row["online"]) for row in family},
                          {"alice": (11, True), "bobby": (0, None)})
 
+    async def test_another_player(self):
+        alice, _ = await self.log_in("alice"), await self.player("bobby", "Robert")
+        today = gibo.day(int(time.time()))
+        for name, rating, won in ("alice", 900, 0), ("bobby", 700, 30):
+            profile = self.lobby.store.book.players[self.key(name)].profile
+            profile.record.rating, profile.record.wins = rating, 2
+            profile.days = {today: Day(1, won, rating)}
+        self.lobby.store.deed(self.key("bobby"), "enrol high School")
+        bob = (await self.ask("player", alice, name="Robert"))["player"]
+        self.assertEqual((bob["rating"], bob["rank"], bob["today"], bob["single"]["forty"],
+                          bob["school"]),
+                         (700, 2, 1, dict(rank=0, best=0), dict(kind="high", name="School", rank=0)))
+        self.assertEqual((await self.ask("player", alice, name="alice"))["player"]["today"], 0)
+        self.assertNotIn("tp", bob)
+        for name in "@bobby", "bobby", "", "nobody":
+            self.assertIn("error", await self.ask("player", alice, name=name))
+        self.assertEqual((await self.ask("player", name="Robert"))["error"], "log in")
+
     async def test_boards(self):
         alice, bob = await self.log_in("alice"), await self.log_in("bobby")
         self.assertIn("error", await self.ask("post", "", board="free", title="a", text="b"))

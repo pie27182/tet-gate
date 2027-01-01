@@ -35,7 +35,7 @@ class Wrong(Exception):
 
 class Site:
     OPEN = {"schools", "students", "board", "topic", "polls"}       # for everybody
-    OWN = {"me", "enrol", "attend", "post", "reply", "like", "hide", "vote", "log_out"}
+    OWN = {"me", "player", "enrol", "attend", "post", "reply", "like", "hide", "vote", "log_out"}
 
     def __init__(self, store, accounts: Accounts, refresh):
         self.store, self.accounts, self.refresh = store, accounts, refresh
@@ -132,6 +132,27 @@ class Site:
                              rating=record.rating, speed=record.speed, days=len(profile.month),
                              today=profile.day in profile.days, graph=graph))
         return sorted(rows, key=lambda row: -row["rating"])
+
+    def player(self, key: str, name: str) -> dict:
+        """What everybody who is logged in may see of a player: no more than the game shows of it."""
+        other = self.store.account_of(name)
+        if not other:
+            raise Wrong("there is no such player")
+        profile = self.store.profile(other)
+        record, players = profile.record, self.store.book.players.values()
+        today = [player.key for player, _ in ranks.daily(players, self.store.today)]
+        return dict(player=dict(
+            name=name, grade=GRADES[record.grade][0], best=GRADES[record.best_grade][0],
+            rating=record.rating, wins=record.wins, losses=record.losses,
+            rank=record.plays and 1 + sum(
+                each.profile.record.rating > record.rating for each in players
+                if each.name and each.profile.record.plays),
+            today=today.index(other) + 1 if other in today else 0,
+            single={mode: dict(rank=self.store.rank(at, profile)[0],
+                               best=solo.top[0][0] if solo.top else 0)
+                    for at, (mode, solo) in enumerate(zip(gibo.SINGLE, profile.solo))},
+            school=dict(kind=profile.school_kind, name=profile.school,
+                        rank=profile.school_rank)))
 
     def enrol(self, key: str, kind: str, name: str) -> dict:
         if kind not in SCHOOLS:
