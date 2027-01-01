@@ -4,8 +4,8 @@ as a browser can open no other socket.
 A WebSocket to /15001 is a connection to port 15001, and so on for every channel: a browser needs
 this one address. The service reads and writes the same bytes as ever; what it writes at once
 comes as one message. /messages.txt is the server's own table of messages, for the client to read
-them by, /ranks.json tells a web site of anybody (tet-site) who plays here and how well, and what
-site.py says is at /site.
+them by, /ranks.json tells a web site of anybody (tet-site) who plays here and how well. What is
+sent to /site is for site.py; the pages under /site/ are the web site itself, if it is here, too.
 """
 import asyncio
 import hashlib
@@ -33,10 +33,11 @@ TABLE = Path(hgwire.__file__).with_name("messages.txt")
 
 class Door:
     def __init__(self, folder: Path, find: Callable, ranks: Callable = dict,
-                 site: Callable | None = None):
+                 site: Callable | None = None, pages: Path | None = None):
         """find tells the service of a port, or None; ranks what is in ranks.json; site answers what
-        is sent to /site."""
+        is sent to /site; pages is the folder of the web site."""
         self.folder, self.find, self.ranks, self.site = folder.resolve(), find, ranks, site
+        self.pages = pages and pages.resolve()
 
     async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """One request after the other, until one makes a WebSocket of the connection."""
@@ -64,13 +65,19 @@ class Door:
             await self.send_file(path, headers.get("if-none-match"), method != "HEAD", writer)
 
     async def send_file(self, path: str, known: str | None, wanted: bool, writer) -> None:
-        file = (self.folder / (path or "index.html")).resolve()
+        folder, name = self.folder, path
+        if self.pages and path == "site":       # its pages name their files from /site/ on
+            answer(writer, "301 Moved Permanently", Location="/site/", Content_Length=0)
+            return
+        if self.pages and path.startswith("site/"):
+            folder, name = self.pages, path.removeprefix("site/")
+        file = (folder / (name or "index.html")).resolve()
         if path == TABLE.name:
             file = TABLE
         elif path == "ranks.json":
             send_json(writer, self.ranks(), wanted)
             return
-        elif not file.is_relative_to(self.folder) or not file.is_file():
+        elif "/." in f"/{name}" or not file.is_relative_to(folder) or not file.is_file():
             answer(writer, "404 Not Found", Content_Length=0)
             return
         about = file.stat()

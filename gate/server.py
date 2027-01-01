@@ -55,6 +55,8 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
         help="listen here (default: %(default)s, for this computer only; 0.0.0.0: everywhere)")
     add("--web", type=Path, metavar="FOLDER",
         help="serve the browser client that is in this folder (default: none)")
+    add("--site", type=Path, metavar="FOLDER",
+        help="and the web site that is in this folder, under /site/ (default: none)")
     add("--web-port", type=int, default=WEB_PORT, metavar="PORT",
         help="the port for browsers, for all channels (default: %(default)s)")
     add("--tls-cert", type=Path, metavar="PEM",
@@ -65,8 +67,11 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     options = parser.parse_args(argv)
     if bool(options.tls_cert) != bool(options.tls_key):
         parser.error("--tls-cert and --tls-key go together")
-    if options.web and not (options.web / "index.html").is_file():
-        parser.error(f"--web: there is no index.html in {options.web}")
+    if options.site and not options.web:
+        parser.error("--site goes with --web")
+    for folder in filter(None, (options.web, options.site)):
+        if not (folder / "index.html").is_file():
+            parser.error(f"there is no index.html in {folder}")
     return options
 
 
@@ -100,7 +105,8 @@ async def listening(options: argparse.Namespace):
             return there and partial(forward, there, port)
 
         services[options.web_port] = Door(
-            options.web, find, store.ranks, Site(store, accounts, lobby.refresh).answer).serve
+            options.web, find, store.ranks, Site(store, accounts, lobby.refresh).answer,
+            options.site).serve
     others = asyncio.create_task(net.run(options.host, int(port or PLACES_PORT)))
     servers = []
     try:
