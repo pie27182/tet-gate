@@ -28,9 +28,18 @@ If a place is gone its channel is, too, and the others go on; if only one is lef
 
 Players come with [tet-launch], which learns here of all places and takes one that is there, or open the address in a browser and need nothing else.
 
-`/ranks.json` at the same address says how many play in each channel and who is best: [tet-site] shows it.
+[tet-site] is the web site for it. At the same address as the browsers' it reads `/ranks.json`: how many play in each channel,
+and who is best. `/site` is for those who log in there: their page, schools, boards and polls. What they do is a record
+like a game, so every place has it. Only the login is known to one place alone.
 
-`python -m gate.admin --place place grant-tp NICKNAME 500` and the like are for the operator. `place/gate.db`
+`python -m gate.admin --place place grant-tp NICKNAME 500` and the like are for the operator. So are the news of the site, its polls, and posts that
+have to go:
+
+    python -m gate.admin --place place news NICKNAME "We are open" "Come in"
+    python -m gate.admin --place place poll NICKNAME 7 "Which mode?" Race Items
+    python -m gate.admin --place place remove NICKNAME ID
+
+`place/gate.db`
 has reports, notices and tickets, and can be deleted; `place/records.db` has all that players have.
 
 ## A player is a key
@@ -49,6 +58,7 @@ only people whom you trust into `places`, and a password that you use nowhere el
 | `players.py`, `lobby.py`, `views.py`, `connection.py` | who is there, and what they see |
 | `store.py`, `records.py` | what the lobby wants of bang, and a game as a record |
 | `web.py` | files and WebSockets for browsers |
+| `site.py`, `board.py` | what the web site asks for; its boards and polls |
 | `admin.py` | the operator |
 
 Needs Python 3.10 or later, [bang] and [hgwire], and nothing else:

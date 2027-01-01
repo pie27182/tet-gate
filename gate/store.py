@@ -11,10 +11,11 @@ from bisect import bisect_left, bisect_right
 
 import gibo
 from bang.net import Net
-from naegong import Profile, Refused
+from naegong import Profile, Refused, ranks
 from naegong.profile import FORTY_LINES
 from naegong.rating import NAMES
 
+from .board import Board
 from .settings import CHANNEL_PORT, RANKED, RANKS_PAUSE, SCRYPT, TICKET_HOURS
 
 SCHEMA = """
@@ -52,9 +53,13 @@ class Store:
         self.place.news.append(self._look_again)
         self._asked = self._bests = None
         self._ranks, self._ranks_until = {}, 0
+        self._schools, self._schools_until = {}, 0
+        self.board = Board(self.place)
+        self.place.news.append(self.board.hear)
 
     def close(self) -> None:
         self.place.news.remove(self._look_again)
+        self.place.news.remove(self.board.hear)
         self.db.close()
 
     def _hear(self, sender: str, said: dict) -> None:
@@ -231,7 +236,10 @@ class Store:
 
     def profile(self, key: str) -> Profile:
         """As it is now."""
-        return self.place.player(key).profile
+        player = self.place.player(key)
+        if player.profile.school_kind:
+            player.profile.school_rank = self.school_rank(key)
+        return player.profile
 
     def deed(self, key: str, words: str) -> None:
         if not self.place.deed(key, words):
@@ -251,6 +259,43 @@ class Store:
             return bisect_left(bests, top[0][0]) + 1, len(bests)
         return len(bests) - bisect_right(bests, top[0][0]) + 1, len(bests)
 
+    # ---- for a web site
+
+    @property
+    def today(self) -> str:
+        return gibo.day(int(time.time()))
+
+    def schools(self) -> dict:
+        """The ranking of this month."""
+        if time.monotonic() > self._schools_until:
+            self._schools_until = time.monotonic() + RANKS_PAUSE
+            self._schools = ranks.schools(self.book.players.values(), self.today[:7])
+        return self._schools
+
+    def school_rank(self, key: str) -> int:
+        """The player's in its school this month; 0: none."""
+        player = self.book.players[key]
+        return player.profile.school_kind and ranks.school_rank(
+            self.book.players.values(), self.today[:7], player) or 0
+
+    def _site_ranks(self) -> dict:
+        players, month = self.book.players.values(), self.today[:7]
+        over = {each for player in players for each in player.profile.schools} - {month}
+        return dict(
+            daily=[(player.name, won) for player, won in
+                   ranks.daily(players, self.today)[:RANKED]],
+            figures={name: [[(player.name, round(value, 1)) for player, value in
+                             ranks.figures(players, what, group)[:RANKED]]
+                            for group in range(len(ranks.GROUPS))]
+                     for name, what in dict(attack="attack_speed", speed="speed",
+                                            wins="wins").items()},
+            month=month,
+            schools={kind: [each._asdict() for each in those[:RANKED]]
+                     for kind, those in self.schools().items()},
+            hall={past: {kind: [each._asdict() for each in those[:3]] for kind, those in
+                         ranks.schools(players, past, now=False).items()}
+                  for past in sorted(over, reverse=True)[:12]})
+
     def ranks(self) -> dict:
         """Who is there, and the best: for a web site."""
         if time.monotonic() > self._ranks_until:
@@ -266,7 +311,8 @@ class Store:
                                       for player in players if player.profile.solo[mode].top),
                                      key=lambda best: best[1] if mode == FORTY_LINES else -best[1]
                                      )[:RANKED]
-                        for mode, name in enumerate(gibo.SINGLE)})
+                        for mode, name in enumerate(gibo.SINGLE)},
+                **self._site_ranks())
         channels = [dict(number=number, host=host, players=count)
                     for number, (host, count) in self.channels().items()]
         return dict(channels=channels, **self._ranks)

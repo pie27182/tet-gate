@@ -11,6 +11,7 @@ from bang import Place
 from naegong.goods import ADDED_RATING, NO_RATING, PRODUCTS, RECORD_ERASER
 from naegong.profile import Refused
 
+from .board import LINE
 from .store import SCHEMA
 
 MAX_BALANCE = 999_999_999       # as much as a deed can say
@@ -54,6 +55,12 @@ def run(folder: Path, args: argparse.Namespace) -> None:
     elif args.command == "set-school":
         name = re.sub(r"[^\w ]", "", args.name).encode("cp949", "ignore")
         words = f"school {args.rank} {name.decode('cp949', 'ignore').strip()}"
+    elif args.command == "news":
+        words = f"post news {args.title}{LINE}{args.text}"
+    elif args.command == "poll":
+        words = f"poll {args.days} {LINE.join([args.question, *args.choices])}"
+    elif args.command == "remove":
+        words = f"remove {args.id}"
     else:
         words = f"{args.command} {args.amount}"
     with closing(sqlite3.connect(folder / "gate.db", timeout=10)) as db, db:
@@ -80,6 +87,14 @@ def main(argv: list[str] | None = None) -> None:
     school.add_argument("nickname")
     school.add_argument("name")
     school.add_argument("rank", nargs="?", type=whole, default=0)
+    for command, help_text, *arguments in (
+        ("news", "write news for the web site, by this player", "title", "text"),
+        ("poll", "begin a poll there", "days", "question", "choices"),
+        ("remove", "take a post, a reply or a poll off it, whoever wrote it", "id")):
+        site = commands.add_parser(command, help=help_text)
+        for argument in ("nickname", *arguments):
+            site.add_argument(argument, type=positive if argument == "days" else str,
+                              nargs="+" if argument == "choices" else None)
     args = parser.parse_args(argv)
     if args.command == "catalog":
         for code, product in CATALOG.items():

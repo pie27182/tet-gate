@@ -4,7 +4,8 @@ as a browser can open no other socket.
 A WebSocket to /15001 is a connection to port 15001, and so on for every channel: a browser needs
 this one address. The service reads and writes the same bytes as ever; what it writes at once
 comes as one message. /messages.txt is the server's own table of messages, for the client to read
-them by, and /ranks.json tells a web site of anybody (tet-site) who plays here and how well.
+them by, /ranks.json tells a web site of anybody (tet-site) who plays here and how well, and what
+site.py says is at /site.
 """
 import asyncio
 import hashlib
@@ -20,7 +21,7 @@ from urllib.parse import unquote, urlsplit
 import hgwire
 from hgwire import U32, ProtocolError
 
-from .settings import MAX_FRAME
+from .settings import MAX_FRAME, MAX_REQUEST
 
 TYPES = {".css": "text/css", ".html": "text/html; charset=utf-8", ".js": "text/javascript",
          ".txt": "text/plain; charset=utf-8", ".woff2": "font/woff2", ".svg": "image/svg+xml"}
@@ -31,9 +32,11 @@ TABLE = Path(hgwire.__file__).with_name("messages.txt")
 
 
 class Door:
-    def __init__(self, folder: Path, find: Callable, ranks: Callable = dict):
-        """find tells the service of a port, or None; ranks what is in ranks.json."""
-        self.folder, self.find, self.ranks = folder.resolve(), find, ranks
+    def __init__(self, folder: Path, find: Callable, ranks: Callable = dict,
+                 site: Callable | None = None):
+        """find tells the service of a port, or None; ranks what is in ranks.json; site answers what
+        is sent to /site."""
+        self.folder, self.find, self.ranks, self.site = folder.resolve(), find, ranks, site
 
     async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """One request after the other, until one makes a WebSocket of the connection."""
@@ -49,6 +52,15 @@ class Door:
                        for name, _, value in (line.partition(":") for line in lines)}
             if "sec-websocket-key" in headers:
                 return await self.open_socket(path, headers, reader, writer)
+            if method == "POST":
+                size = headers.get("content-length", "")
+                if path != "site" or not self.site or not size.isdecimal() or int(
+                        size) > MAX_REQUEST:
+                    answer(writer, "404 Not Found", Content_Length=0, Connection="close")
+                    return
+                said = await asyncio.wait_for(reader.readexactly(int(size)), PATIENCE)
+                send_json(writer, await self.site(said, address_of(writer, headers)))
+                continue
             await self.send_file(path, headers.get("if-none-match"), method != "HEAD", writer)
 
     async def send_file(self, path: str, known: str | None, wanted: bool, writer) -> None:
@@ -56,11 +68,7 @@ class Door:
         if path == TABLE.name:
             file = TABLE
         elif path == "ranks.json":
-            text = json.dumps(self.ranks(), ensure_ascii=False).encode()
-            answer(writer, "200 OK", Access_Control_Allow_Origin="*", Cache_Control="no-cache",
-                   Content_Type="application/json", Content_Length=len(text))
-            if wanted:
-                writer.write(text)
+            send_json(writer, self.ranks(), wanted)
             return
         elif not file.is_relative_to(self.folder) or not file.is_file():
             answer(writer, "404 Not Found", Content_Length=0)
@@ -86,9 +94,7 @@ class Door:
         if urlsplit(headers.get("origin", "")).netloc not in ("", headers.get("host")):
             answer(writer, "403 Forbidden", Content_Length=0)       # a page of another site
             return
-        address = writer.get_extra_info("peername")[0]
-        if ip_address(address).is_loopback:     # a web server on this computer says for whom
-            address = headers.get("x-forwarded-for", address).split(",")[-1].strip()
+        address = address_of(writer, headers)
         key = headers["sec-websocket-key"]
         proof = hashlib.sha1(f"{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11".encode()).digest()
         answer(writer, "101 Switching Protocols", Upgrade="websocket", Connection="Upgrade",
@@ -122,6 +128,23 @@ async def forward(host: str, port: int, reader: asyncio.StreamReader, writer) ->
     finally:
         answering.cancel()
         requests.close()
+
+
+def address_of(writer, headers: dict[str, str]) -> str:
+    """Of who asks."""
+    address = writer.get_extra_info("peername")[0]
+    if ip_address(address).is_loopback:         # a web server on this computer says for whom
+        address = headers.get("x-forwarded-for", address).split(",")[-1].strip()
+    return address
+
+
+def send_json(writer, what, wanted: bool = True) -> None:
+    """For a page of any site."""
+    text = json.dumps(what, ensure_ascii=False).encode()
+    answer(writer, "200 OK", Access_Control_Allow_Origin="*", Cache_Control="no-cache",
+           Content_Type="application/json", Content_Length=len(text))
+    if wanted:
+        writer.write(text)
 
 
 def answer(writer, status: str, **headers) -> None:

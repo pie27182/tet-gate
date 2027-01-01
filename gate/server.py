@@ -27,6 +27,7 @@ from .settings import (
     WEB_PORT,
     ports,
 )
+from .site import Site
 from .store import Store
 from .web import Door, forward
 
@@ -88,8 +89,9 @@ async def listening(options: argparse.Namespace):
     host, _, port = net.place.places[net.place.key].rpartition(":")
     lobby = ClientLobby(store, host or "127.0.0.1")
     channel_port, game_port = ports(lobby.number)
+    accounts = Accounts(store)
     services = {channel_port: partial(channel.serve, lobby), game_port: partial(game.serve, lobby),
-                DIRECTORY_PORT: partial(front.serve, store), ACCOUNTS_PORT: Accounts(store).serve}
+                DIRECTORY_PORT: partial(front.serve, store), ACCOUNTS_PORT: accounts.serve}
     if options.web:
         def find(port: int):
             if port in services:
@@ -97,7 +99,8 @@ async def listening(options: argparse.Namespace):
             there = store.host_of(port)
             return there and partial(forward, there, port)
 
-        services[options.web_port] = Door(options.web, find, store.ranks).serve
+        services[options.web_port] = Door(
+            options.web, find, store.ranks, Site(store, accounts, lobby.refresh).answer).serve
     others = asyncio.create_task(net.run(options.host, int(port or PLACES_PORT)))
     servers = []
     try:

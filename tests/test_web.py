@@ -64,7 +64,9 @@ class WebTest(ServerTest):
         self.addCleanup(writer.close)
         status, headers, text = await self.ask(reader, writer, "/ranks.json")
         self.assertEqual((status, headers["Access-Control-Allow-Origin"]), (200, "*"))
-        self.assertEqual(json.loads(text), {
+        ranks = json.loads(text)
+        self.assertEqual(ranks["figures"]["wins"], [[["alice", 3]], [], []])
+        self.assertEqual({name: ranks[name] for name in ("channels", "rating", "single")}, {
             "channels": [{"number": 1, "host": self.host, "players": 2}],
             "rating": [{"name": "alice", "grade": "평민(하)", "rating": 1200, "wins": 3,
                         "losses": 1}],
