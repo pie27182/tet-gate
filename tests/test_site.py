@@ -101,7 +101,8 @@ class SiteTest(ServerTest):
                                message=" For\n you ")
         self.assertEqual(reply["me"]["tp"], 400)
         gift, = (await self.ask("me", bob))["me"]["gifts"]
-        self.assertEqual(gift, dict(name="next", sender="alice", message="For you"))
+        self.assertEqual(gift, dict(code="PF0HT10005D007", name="next", sender="alice",
+                                    message="For you"))
         for op, words in (("buy", dict(code="PF0HT10004D030")), ("buy", dict(code="x 1")),
                           ("buy", dict(code="PM0HT10002D030")), ("buy", dict(code=7)),
                           ("gift", dict(code="PF0TT10015C001", to="bobby")),
