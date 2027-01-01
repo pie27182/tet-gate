@@ -21,7 +21,7 @@ from naegong.settings import ATTENDANCE, SCHOOL_DAYS, STAMP_GAMES
 
 from .accounts import Accounts
 from .board import BOARDS, LINE, PAGE, Post
-from .settings import POSTS_PAUSE, SESSION_HOURS, TEXT_LENGTH, TITLE_LENGTH
+from .settings import MESSAGE_LENGTH, POSTS_PAUSE, SESSION_HOURS, TEXT_LENGTH, TITLE_LENGTH
 
 FOUND = 50                      # schools that a search shows
 GRAPH_DAYS = 14                 # of the family's 내공
@@ -35,7 +35,8 @@ class Wrong(Exception):
 
 class Site:
     OPEN = {"schools", "students", "board", "topic", "polls"}       # for everybody
-    OWN = {"me", "player", "enrol", "attend", "post", "reply", "like", "hide", "vote", "log_out"}
+    OWN = {"me", "player", "enrol", "attend", "post", "reply", "like", "hide", "vote", "buy", "gift",
+           "log_out"}
 
     def __init__(self, store, accounts: Accounts, refresh):
         self.store, self.accounts, self.refresh = store, accounts, refresh
@@ -163,6 +164,27 @@ class Site:
     def attend(self, key: str, days: int) -> dict:
         self.deed(key, f"attend {int(days)}")
         return self.me(key)
+
+    # ---- the shop
+
+    def buy(self, key: str, code: str) -> dict:
+        self.affordable(key, code)
+        self.deed(key, f"buy {code} 1")
+        return self.me(key)
+
+    def gift(self, key: str, code: str, to: str, message: str = "") -> dict:
+        receiver = self.store.account_of(to)
+        if not receiver:
+            raise Wrong("there is no such player")
+        self.affordable(key, code)
+        words = lines(message, MESSAGE_LENGTH).replace(LINE, " ") if message.strip() else ""
+        self.deed(key, f"give {code} 1 {receiver} {words}".rstrip())
+        self.refresh(receiver)
+        return self.me(key)
+
+    def affordable(self, key: str, code: str) -> None:
+        if not PRODUCTS[code].club and PRODUCTS[code].price > self.store.profile(key).points:
+            raise Wrong("you do not have enough TP")
 
     # ---- schools
 

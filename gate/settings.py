@@ -29,6 +29,7 @@ SCRYPT = dict(n=2 ** 14, r=8, p=1, dklen=32)
 SESSION_HOURS = 24 * 7          # how long one stays logged in there
 POSTS_PAUSE = 15                # seconds between two posts of a player
 TITLE_LENGTH, TEXT_LENGTH = 150, 1700           # bytes; a deed has 2000
+MESSAGE_LENGTH = 200            # bytes, with a gift
 MAX_REQUEST = 1 << 13           # bytes that it may send at once
 
 REPORT_PAUSE = 10               # seconds between two reports of the same player
