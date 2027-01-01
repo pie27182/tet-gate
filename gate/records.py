@@ -4,14 +4,10 @@ import time
 import gibo
 from naegong.match import Match, Mode
 
-from .players import Client, ClientLobby
+from .players import Client
 
 MODES = dict(zip(Mode, gibo.MODES))
 DAY = 86400000                          # ms
-
-
-def a_cube(profile) -> None:
-    profile.cubes += 1
 
 
 def seat_of(player: Client, number: int, team: int) -> gibo.Seat:
@@ -42,13 +38,27 @@ def out(match: Match, player: Client) -> None:
     seat.score = (int(figures.percent * 100) if match.mode is Mode.PAINTING else figures.cleared)
 
 
-def end(lobby: ClientLobby, match: Match) -> None:
-    """It is over, and from now on the record says what it has brought."""
+def write_down(match: Match) -> None:
     places = match.places()
     for player, seat in match.seats.items():
         seat.place, seat.cube = places[player], int(player in match.cubes)
-    match.record.ms = min(int(match.seconds * 1000), DAY)
-    lobby.store.seal(match, match.record)
+    match.record.ms = min(int((time.monotonic() - match.started if not match.over
+                               else match.seconds) * 1000), DAY)
+
+
+def so_far(match: Match) -> None:
+    """Others play on, but what it has brought those who are out is theirs."""
+    write_down(match)
+    lobby = next(iter(match.teams)).lobby
+    lobby.store.place.so_far(match.record, {match.seats[player].seat for player in match.results})
+    lobby.refresh(*(player.account for player in match.teams))
+
+
+def end(match: Match) -> None:
+    """It is over, and this is kept."""
+    write_down(match)
+    lobby = next(iter(match.teams)).lobby
+    lobby.store.place.seal(match.record)
     lobby.refresh(*(player.account for player in match.teams))
 
 

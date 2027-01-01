@@ -320,7 +320,7 @@ def win_cube(player: Client, request) -> None:
     if (match and player in match.teams and player not in match.cubes
             and any(value.name == "HappyCubeEvent" for value in request.values)):
         match.cubes.add(player)
-        player.lobby.bring(match, player.account, records.a_cube)
+        records.so_far(match)
         player.channel.send(views.cubes(player))
 
 
@@ -343,14 +343,18 @@ def settle(room: Room) -> None:
     """Somebody is out: keep what the game brings those whose place is certain now, and end it
     when it is over."""
     match = room.match
-    for player in match.book(room.host.lobby):
+    booked = match.book(next(iter(match.teams)).lobby)
+    if match.over:
+        records.end(match)
+    elif booked:
+        records.so_far(match)
+    for player in booked:
         if player.room is not room:
             show_result(player)
         elif not match.over:
             player.game.send(views.mini_report(player))
     if match.over:
         room.match = None
-        records.end(next(iter(match.teams)).lobby, match)
         end_game(room, match)
 
 

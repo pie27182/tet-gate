@@ -46,7 +46,6 @@ class Store:
         self.db = sqlite3.connect(self.place.folder / "gate.db", isolation_level=None)
         self.db.execute("PRAGMA journal_mode = WAL")
         self.db.executescript(SCHEMA)
-        self.booked: dict[str, list] = {}       # by player: what games that go on have brought
         self.hears = {"ticket": self._keep_ticket}
         net.hear = self._hear
         self.place.news.append(self._look_again)
@@ -223,30 +222,12 @@ class Store:
     # ---- profiles
 
     def profile(self, key: str) -> Profile:
-        """As it is now, with what games have brought that are not over for everybody."""
-        profile = self.place.player(key).profile
-        for _, bring in self.booked.get(key, ()):
-            bring(profile)
-        return profile
+        """As it is now."""
+        return self.place.player(key).profile
 
     def deed(self, key: str, words: str) -> None:
         if not self.place.deed(key, words):
             raise Refused
-
-    def book_game(self, key: str, match, bring):
-        """What a game brings a player that is out of it, before its record is there."""
-        result = bring(self.profile(key))
-        self.booked.setdefault(key, []).append((match, bring))
-        return result
-
-    def seal(self, match, record) -> None:
-        """The game is over: from now on its record counts."""
-        for key, games in list(self.booked.items()):
-            self.booked[key] = [game for game in games if game[0] is not match]
-            if not self.booked[key]:
-                del self.booked[key]
-        if record:
-            self.place.seal(record)
 
     def rank(self, mode: int, profile: Profile) -> tuple[int, int]:
         """The place of a player's best in a Single Mode among everyone's, 0 for none, and how

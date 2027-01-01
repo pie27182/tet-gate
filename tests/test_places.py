@@ -104,19 +104,19 @@ class PlacesTest(ServerTest):
                 await carol.room.hear("Room_OrderTypeLetsGameStartOkTetris")
                 await bob.die(lines=9, speed=40.1234567, attack_speed=3.3, max_combo=4)
                 mini = await bob.room.hear("Room_OrderTypeMiniGameReportTetrisToC")
-                self.assertEqual((mini.rating, self.lobby.store.book.players[
-                    self.key("bobby")].profile.record.rating), (5, 0))
+                self.assertEqual(mini.rating, 5)
                 shown = self.online("bobby").profile
+                self.assertEqual(shown.points, 1004)
+                await self.until(lambda: other.store.profile(self.key("bobby")).points == 1004)
                 alice.lobby.close()                             # leaves the game
                 await self.until(lambda: len(self.lobby.players) == 2)
                 await carol.die(lines=20, speed=50)
                 await carol.room.hear("Room_OrderTypeLetsGameEndTetrisToC")
-                self.assertEqual(self.lobby.store.booked, {})
+                self.assertEqual(self.lobby.store.place.ledger.going, {})
                 record = self.lobby.store.place.ledger.last[self.key("bobby")]
                 self.assertEqual([(seat.place, seat.how) for seat in record.seats],
                                  [(2, "left"), (3, "stay"), (1, "stay")])
-                await self.until(lambda: len(other.store.place.ledger.done) == len(
-                    self.lobby.store.place.ledger.done))
+                await self.until(lambda: not other.store.place.ledger.going)
                 for store in self.lobby.store, other.store:
                     own = store.profile(self.key("bobby"))
                     self.assertEqual((own.record, own.points), (shown.record, shown.points))

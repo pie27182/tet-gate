@@ -76,11 +76,10 @@ class Lobby:
         self.store.deed(account, words)
         self.refresh(account)
 
-    def bring(self, match: Match, account: str, bring):
-        """What a game brings a player, by a function that changes a profile."""
-        result = self.store.book_game(account, match, bring)
-        self.refresh(account)
-        return result
+    def bring(self, _, account: str, bring):
+        """What a game brings a player, by a function that changes a profile: for the board. The
+        player has it by records.py."""
+        return bring(self.store.profile(account))
 
     def create_room(self, creator: Player, wanted: int, *settings) -> Room | None:
         """A room with the number wanted if that is free, or else with the first that is."""
