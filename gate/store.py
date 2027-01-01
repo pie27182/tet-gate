@@ -13,8 +13,9 @@ import gibo
 from bang.net import Net
 from naegong import Profile, Refused
 from naegong.profile import FORTY_LINES
+from naegong.rating import NAMES
 
-from .settings import CHANNEL_PORT, SCRYPT, TICKET_HOURS
+from .settings import CHANNEL_PORT, RANKED, RANKS_PAUSE, SCRYPT, TICKET_HOURS
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tickets (                    -- of the last login of each player
@@ -50,6 +51,7 @@ class Store:
         net.hear = self._hear
         self.place.news.append(self._look_again)
         self._asked = self._bests = None
+        self._ranks, self._ranks_until = {}, 0
 
     def close(self) -> None:
         self.place.news.remove(self._look_again)
@@ -248,6 +250,26 @@ class Store:
         if mode == FORTY_LINES:
             return bisect_left(bests, top[0][0]) + 1, len(bests)
         return len(bests) - bisect_right(bests, top[0][0]) + 1, len(bests)
+
+    def ranks(self) -> dict:
+        """Who is there, and the best: for a web site."""
+        if time.monotonic() > self._ranks_until:
+            self._ranks_until = time.monotonic() + RANKS_PAUSE
+            players = [player for player in self.book.players.values() if player.name]
+            rated = sorted((player for player in players if player.profile.record.plays),
+                           key=lambda player: -player.profile.record.rating)
+            self._ranks = dict(
+                rating=[dict(name=player.name, grade=NAMES[record.grade], rating=record.rating,
+                             wins=record.wins, losses=record.losses)
+                        for player in rated[:RANKED] for record in [player.profile.record]],
+                single={name: sorted(((player.name, player.profile.solo[mode].top[0][0])
+                                      for player in players if player.profile.solo[mode].top),
+                                     key=lambda best: best[1] if mode == FORTY_LINES else -best[1]
+                                     )[:RANKED]
+                        for mode, name in enumerate(gibo.SINGLE)})
+        channels = [dict(number=number, host=host, players=count)
+                    for number, (host, count) in self.channels().items()]
+        return dict(channels=channels, **self._ranks)
 
     # ---- reports, and what operators do (admin.py)
 

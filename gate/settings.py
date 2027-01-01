@@ -5,6 +5,7 @@ ACCOUNTS_PORT = 10455
 DIRECTORY_PORT = 15000
 CHANNEL_PORT = 15001            # of the first channel. Each has two, for its lobby and its
                                 # rooms: the first 15001 and 15002, the second 15003 and 15004
+RANKED, RANKS_PAUSE = 100, 10        # players in ranks.json, seconds until it is made again
 WEB_PORT = 8080                 # for browsers
 PLACES_PORT = 15010             # for the other places, if the list says none for this one
 

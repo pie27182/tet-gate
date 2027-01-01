@@ -28,6 +28,8 @@ If a place is gone its channel is, too, and the others go on; if only one is lef
 
 Players come with [tet-launch], which learns here of all places and takes one that is there, or open the address in a browser and need nothing else.
 
+`/ranks.json` at the same address says how many play in each channel and who is best: [tet-site] shows it.
+
 `python -m gate.admin --place place grant-tp NICKNAME 500` and the like are for the operator. `place/gate.db`
 has reports, notices and tickets, and can be deleted; `place/records.db` has all that players have.
 
@@ -54,6 +56,7 @@ Needs Python 3.10 or later, [bang] and [hgwire], and nothing else:
     pip install git+https://github.com/pie27182/tet-gate
 
 [tet4-server]: https://github.com/pie27182/tet4-server
+[tet-site]: https://github.com/pie27182/tet-site
 [tet-launch]: https://github.com/pie27182/tet-launch
 [bang]: https://github.com/pie27182/tet-bang
 [hgwire]: https://github.com/pie27182/tet-hgwire

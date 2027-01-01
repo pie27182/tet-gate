@@ -97,7 +97,7 @@ async def listening(options: argparse.Namespace):
             there = store.host_of(port)
             return there and partial(forward, there, port)
 
-        services[options.web_port] = Door(options.web, find).serve
+        services[options.web_port] = Door(options.web, find, store.ranks).serve
     others = asyncio.create_task(net.run(options.host, int(port or PLACES_PORT)))
     servers = []
     try:
