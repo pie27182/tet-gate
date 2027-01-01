@@ -25,6 +25,12 @@ TICKET_HOURS = 12               # how long a login is good for starting the clie
 FAILED_LOGINS = 10              # a minute from one address
 SCRYPT = dict(n=2 ** 14, r=8, p=1, dklen=32)
 
+# The web site.
+SESSION_HOURS = 24 * 7          # how long one stays logged in there
+POSTS_PAUSE = 15                # seconds between two posts of a player
+TITLE_LENGTH, TEXT_LENGTH = 150, 1700           # bytes; a deed has 2000
+MAX_REQUEST = 1 << 13           # bytes that it may send at once
+
 REPORT_PAUSE = 10               # seconds between two reports of the same player
 MAX_FRIENDS = 200               # the original's limit, by a text of the client
 WHISPER_LENGTH = 200            # characters; the client's line has room for fewer

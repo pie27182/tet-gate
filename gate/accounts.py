@@ -35,9 +35,6 @@ class Accounts:
 
     async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         address = writer.get_extra_info("peername")[0]
-        failures = self.failures[address]
-        while failures and failures[0] < time.monotonic() - 60:
-            failures.popleft()
         try:
             request = json.loads(await asyncio.wait_for(reader.readline(), 30))
             op = request.pop("op")
@@ -46,12 +43,11 @@ class Accounts:
                 raise ValueError("unsupported launcher capability")
             operation = {"register": self.register, "login": self.log_in,
                          "friends": self.show_ticket}[op]
-            key, error = (("", "too many attempts, wait a minute") if len(failures) >= FAILED_LOGINS
-                          else await operation(**request))
+            key, error = await self.check(address, operation, **request)
         except (ValueError, LookupError, TypeError, AttributeError):
             key, error = "", "bad request"
+            self.failures[address].append(time.monotonic())
         if error:
-            failures.append(time.monotonic())
             log.info("%s: %s", address, error)
             reply = dict(ok=False, error=error)
         else:
@@ -63,6 +59,18 @@ class Accounts:
         writer.write(json.dumps(reply).encode() + b"\n")
         if not error and "ticket" in request:
             await self.friends.serve(key, reader, writer)
+
+    async def check(self, address: str, operation, *words, **named) -> tuple[str, str | None]:
+        """What the operation says, unless too much from this address was wrong of late."""
+        failures = self.failures[address]
+        while failures and failures[0] < time.monotonic() - 60:
+            failures.popleft()
+        if len(failures) >= FAILED_LOGINS:
+            return "", "too many attempts, wait a minute"
+        key, error = await operation(*words, **named)
+        if error:
+            failures.append(time.monotonic())
+        return key, error
 
     async def register(self, name: str, password: str, gender: str = "M"
                        ) -> tuple[str, str | None]:
