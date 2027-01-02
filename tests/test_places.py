@@ -123,6 +123,24 @@ class PlacesTest(ServerTest):
                     self.assertEqual((own.record, own.points), (shown.record, shown.points))
                     self.assertEqual(store.profile(self.key("carol")).record.rating, 15)
 
+    async def test_play_bonus_is_shown_and_replicated(self):
+        with (mock.patch.object(match, "SHORTEST_GAME", 0),
+              mock.patch.object(match, "PLAY_TP_FROM", 1)):
+            async with self.second() as other:
+                alice, bob = await self.in_room("alice", "bobby")
+                for number in range(1, 31):
+                    alice.room.say("Room_OrderTypeLetsGameStartTetris", players=["alice", "bobby"] + [""] * 4,
+                                   teams=[0] * 6)
+                    await bob.room.hear("Room_OrderTypeLetsGameStartOkTetris")
+                    await alice.die(lines=1)
+                    await bob.die()
+                    rows = (await bob.room.hear("Room_OrderTypeLetsGameEndTetrisToC")).reports
+                    self.assertEqual([(row.member, row.tp) for row in rows],
+                                     [("bobby", 6), ("alice", 105 if number == 30 else 5)])
+                key = self.key("alice")
+                await self.until(lambda: other.store.profile(key).points == 1250)
+                self.assertEqual(self.lobby.store.profile(key).points, 1250)
+
     async def test_the_operator(self):
         alice = await self.player("alice", "Alice")
         for words in (["grant-tp", "Alice", "500"], ["grant-cubes", "Alice", "2"],
