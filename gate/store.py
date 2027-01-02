@@ -8,12 +8,14 @@ import secrets
 import sqlite3
 import time
 from bisect import bisect_left, bisect_right
+from datetime import date
 
 import gibo
 from bang.net import Net
 from naegong import Profile, Refused, ranks
 from naegong.profile import FORTY_LINES
 from naegong.rating import NAMES
+from naegong.settings import PRIZE_TP
 
 from .board import Board
 from .settings import CHANNEL_PORT, RANKED, RANKS_PAUSE, SCRYPT, TICKET_HOURS
@@ -54,6 +56,7 @@ class Store:
         self._asked = self._bests = None
         self._ranks, self._ranks_until = {}, 0
         self._schools, self._schools_until = {}, 0
+        self._prizes_on, self._prize_news = "", set()
         self.board = Board(self.place)
         self.place.news.append(self.board.hear)
 
@@ -80,6 +83,9 @@ class Store:
             self._bests = None
         elif record.deed.startswith(("friend", "part")):
             self._asked = None
+        elif record.deed.startswith("rank-prize "):
+            self._prize_news.update(record.deed.split()[3:])
+            self._ranks_until = 0
 
     # ---- channels: one for each place, with the number of its line in the list of places
 
@@ -284,9 +290,18 @@ class Store:
     def _site_ranks(self) -> dict:
         players, month = self.book.players.values(), self.today[:7]
         over = {each for player in players for each in player.profile.schools} - {month}
+        week = ranks.week_start(date.fromisoformat(self.today)).isoformat()
+        prizes = {}
+        for kind, start, winners in self.book.podiums:
+            if kind not in prizes or start > prizes[kind]["start"]:
+                prizes[kind] = dict(start=start, winners=[(self.nickname(key), amount)
+                                    for key, amount in zip(winners, PRIZE_TP[kind])])
         return dict(
             daily=[(player.name, won) for player, won in
                    ranks.daily(players, self.today)[:RANKED]],
+            weekly=[(player.name, won) for player, won in
+                    ranks.standings(players, ranks.period("weekly", week))[:RANKED]],
+            prizes=prizes,
             figures={name: [[(player.name, round(value, 1)) for player, value in
                              ranks.figures(players, what, group)[:RANKED]]
                             for group in range(len(ranks.GROUPS))]
@@ -341,3 +356,28 @@ class Store:
             if done:
                 given.setdefault(key, set()).add(words.partition(" ")[0])
         return given
+
+    def award_prizes(self) -> set[str]:
+        """The first active place seals one podium after all active places have caught up."""
+        today = self.today
+        judge = next((key for key, address in self.place.places.items() if address != "-"), None)
+        if (today != self._prizes_on and judge == self.place.key
+                and self.place.others <= self.net.even):
+            closed = {(kind, start) for kind, start, _ in self.book.podiums}
+            going = {gibo.day(record.time) for record, _ in self.place.ledger.going.values()}
+            waiting = False
+            for kind, start in ranks.closed_periods(today):
+                if (kind, start) in closed:
+                    continue
+                days = ranks.period(kind, start)
+                if going.intersection(days):
+                    waiting = True
+                    continue
+                scores = ranks.standings(self.book.players.values(), days, prizes=True)
+                if len(scores) >= 3:
+                    winners = [player.key for player, _ in scores[:3]]
+                    self.place.deed(winners[0], f"rank-prize {kind} {start} {' '.join(winners)}")
+            if not waiting:
+                self._prizes_on = today
+        paid, self._prize_news = self._prize_news, set()
+        return paid
