@@ -146,9 +146,10 @@ def call_the_roll(lobby: ClientLobby) -> None:
     """The players hear what has run out, that a new day has begun, and what the operators have
     to say, and are asked for a word: a client that is there says one by itself."""
     actions = lobby.store.give_grants()
+    prizes = lobby.store.award_prizes()
     for account, player in lobby.players.items():
         granted = actions.get(account, ())
-        if granted or player.profile.outdated(time.time()):
+        if granted or account in prizes or player.profile.outdated(time.time()):
             old = player.profile
             lobby.refresh(account)
             show_changes(player, old, inventory="grant-item" in granted)

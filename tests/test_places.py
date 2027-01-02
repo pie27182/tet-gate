@@ -1,10 +1,12 @@
 """Two places with the players of both, and what is left when one of them is gone."""
 import asyncio
 import json
+import time
 from contextlib import asynccontextmanager
 from unittest import mock
 
 from naegong import match
+from naegong.profile import Day
 
 from gate import admin, channel, friends, server
 from gate.settings import ACCOUNTS_PORT, DIRECTORY_PORT
@@ -140,6 +142,28 @@ class PlacesTest(ServerTest):
                 key = self.key("alice")
                 await self.until(lambda: other.store.profile(key).points == 1250)
                 self.assertEqual(self.lobby.store.profile(key).points, 1250)
+
+    async def test_daily_and_weekly_prizes_are_replicated(self):
+        async with self.second() as other:
+            names = ("alice", "bobby", "carol", "dave")
+            for name in names:
+                await self.player(name)
+            primary = self.lobby.store
+            for name, gain, qualifying in zip(names, (100, 80, 60, 200), (10, 10, 10, 9)):
+                profile = primary.book.players[self.key(name)].profile
+                for day in (18, 19, 24):
+                    profile.days[f"2027-01-{day}"] = Day(10, gain, gain, qualifying)
+            with mock.patch.object(time, "time", return_value=match.PLAY_TP_FROM + 10 * 86400):
+                self.assertEqual(other.store.award_prizes(), set())
+                self.assertEqual(primary.award_prizes(), {self.key(name) for name in names[:3]})
+                self.assertEqual(primary.award_prizes(), set())
+                self.assertEqual(len(primary.book.podiums), 4)
+                await self.until(lambda: other.store.book.podiums == primary.book.podiums)
+                self.assertEqual([other.store.profile(self.key(name)).points for name in names],
+                                 [3900, 2740, 2000, 1000])
+                prizes = primary.ranks()["prizes"]
+                self.assertEqual(prizes["daily"]["start"], "2027-01-24")
+                self.assertEqual(prizes["weekly"]["winners"][0], ("alice", 2000))
 
     async def test_the_operator(self):
         alice = await self.player("alice", "Alice")
