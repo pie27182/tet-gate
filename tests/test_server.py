@@ -671,6 +671,7 @@ class GameTest(ServerTest):
         self.assertEqual([(await carol.room.hear("Room_AddMemberToC")).member
                           for _ in range(3)], ["alice", "bobby", "carol"])
         self.assertEqual((await alice.room.hear("Room_AddMemberToC")).member, "carol")
+        self.assertIsNone(self.lobby.store.game(self.key("carol")))     # her big field is her own
         seen = [(each.kind, each.seat, each.value)
                 for each in [await carol.room.hear(speed) for _ in range(2)]]
         self.assertEqual(seen, [(6, 0, 0), (4, 4, 1)])
@@ -764,6 +765,9 @@ class GameTest(ServerTest):
         self.assertEqual(await news(alice, 1), [(3, 0, 2)])
         carol.room.say(name, seat=2, value=0, sequence=10, kind=8)
         self.assertEqual(await news(alice, 2), [(6, 0, 0), (4, 4, 1)])      # she waits
+        self.assertIsNone(self.lobby.store.game(self.key("carol")))
+        carol.room.say(name, seat=2, value=1, sequence=11, kind=8)
+        self.assertEqual(await news(alice, 2), [(6, 4, 0), (4, 0, 1)])
         await bob.die()
         await bob.room.hear("Room_OrderTypeMiniGameReportTetrisToC")
         game = self.lobby.store.game(self.key("carol"))
@@ -773,11 +777,11 @@ class GameTest(ServerTest):
         rows = (await carol.room.hear("Room_OrderTypeLetsGameEndTetrisToC")).reports
         self.assertIsNone(self.lobby.store.game(self.key("carol")))
         self.assertEqual([row.member for row in rows], ["alice", "bobby"])
-        self.assertEqual(await news(alice, 2), [(6, 0, 0), (4, 0, 0)])
+        self.assertEqual(await news(alice, 2), [(6, 4, 0), (4, 0, 0)])
 
         # With nobody to play against, the host may press start again.
         for player in (bob, carol):
-            player.room.say(name, value=1, sequence=11, kind=8)
+            player.room.say(name, value=1, sequence=12, kind=8)
         await news(alice, 4)
         alice.room.say("Room_OrderTypeLetsGameStartTetris", **await_start)
         state = await alice.room.hear("Room_OrderTypeRoomInfoTetris")

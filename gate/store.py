@@ -189,7 +189,7 @@ class Store:
     # ---- games that somebody watches
 
     def show_game(self, room: int, game: dict | None) -> None:
-        """What those who sit it out see of it; None: nobody does, or it is over."""
+        """What those who watch it see of it; None: nobody does, or it is over."""
         name = f"game {self.number} {room}"
         if game != self.net.here.get(name):
             self.net.move(name, game)
