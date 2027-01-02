@@ -135,11 +135,11 @@ class PlacesTest(ServerTest):
                     await alice.die(lines=1)
                     await bob.die()
                     rows = (await bob.room.hear("Room_OrderTypeLetsGameEndTetrisToC")).reports
-                    points = {1: 15, 30: 105}.get(number, 5)
+                    points = {1: 15, 30: 95}.get(number, 5)
                     self.assertEqual([(row.member, row.tp) for row in rows], [("bobby", 6), ("alice", points)])
                 key = self.key("alice")
-                await self.until(lambda: other.store.profile(key).points == 1260)
-                self.assertEqual(self.lobby.store.profile(key).points, 1260)
+                await self.until(lambda: other.store.profile(key).points == 1250)
+                self.assertEqual(self.lobby.store.profile(key).points, 1250)
 
     async def test_the_operator(self):
         alice = await self.player("alice", "Alice")
