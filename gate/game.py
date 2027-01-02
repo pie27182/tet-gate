@@ -218,7 +218,8 @@ def show_watchers(room: Room) -> None:
 
 def show_game(room: Room) -> None:
     """To the launchers of those who watch it."""
-    room.host.lobby.store.show_game(room.number, views.game(room))
+    lobby = room.host.lobby
+    lobby.store.show_game(lobby.number, room.number, views.game(room))
 
 
 # ---- Games

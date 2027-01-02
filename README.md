@@ -16,9 +16,39 @@ A line of `places` for each place, in the same order everywhere:
     a09aa5f4... play.example.org:15010
     17cb79fb... friend.example:15010
 
-Every place is a channel in the client's own list, 자유서버1, 자유서버2 and so on. Players of one channel play
-together. Who has an account has it in all of them, with the same name and password, 내공, TP, things and friends.
-If a place is gone its channel is, too, and the others go on; if only one is left, everything works there.
+By default each place hosts the channel numbered by its line in `places`. Players keep their account,
+record, TP, things and friends across channels. A surviving place continues to serve its channel.
+
+### Shared channel placement
+
+To place channels independently of the servers, give each Gate host the same `place/arenas` file.
+Each line has a channel number from 1 to 999 and optionally the full public key of its preferred host:
+
+```text
+1 a09aa5f4...  # prefer this host for channel 1
+2              # choose a host automatically
+3 17cb79fb...
+```
+
+Use only the first line for one shared channel. A host can serve several channels, while a host that
+runs only `bang` stores and relays records without offering gameplay. Each Gate must listen on the
+port pair for every configured channel so it can take over. If a pair uses the inter-peer port,
+move that port in `places` to a free port, for example 18000 with channels 1–5. Restart Gate after
+editing `arenas`. The desktop client reads both addresses and ports from the server. Browsers can
+open the site on any surviving Gate and enter its reachable channels.
+
+When a channel loses its host it becomes available on a surviving Gate after peer loss is detected.
+A busy channel stays where its players are when the preferred host comes back. Finished matches and
+purchases already replicated are available on the survivor. Rooms and running matches live in the
+host process; players reconnect and make another room after that process is lost. During a network
+split, separate groups may temporarily serve the same channel number. When they reconnect, the
+directory chooses one endpoint for new connections and the journal reconciles conflicting deeds.
+Use directly reachable Gate hosts for shared live channels. Completed records also cross a chain of
+linked peers, even if its end servers have no direct link.
+
+The first reachable, synchronized Gate settles overdue ranking prizes once. It waits out the peer
+loss grace period when a host disappears. Conflicting prize batches for the same period are counted
+once in journal order when isolated groups rejoin.
 
 | port | for |
 |---|---|

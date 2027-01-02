@@ -88,7 +88,7 @@ async def log_in(client: Connection, lobby: ClientLobby) -> Client | None:
 async def arrive(lobby: ClientLobby, account: str) -> bool:
     """A player is in one channel only. Who comes from another may still be leaving that."""
     for _ in range(10):
-        if await lobby.store.arrive(account):
+        if await lobby.store.arrive(account, lobby.number):
             return True
         await asyncio.sleep(0.2)
     return False
@@ -142,23 +142,33 @@ async def close(lobby: ClientLobby) -> None:
         await asyncio.sleep(0.1)
 
 
-def call_the_roll(lobby: ClientLobby) -> None:
+def call_the_roll(first: ClientLobby, *others: ClientLobby) -> None:
     """The players hear what has run out, that a new day has begun, and what the operators have
     to say, and are asked for a word: a client that is there says one by itself."""
-    actions = lobby.store.give_grants()
-    prizes = lobby.store.award_prizes()
-    for account, player in lobby.players.items():
-        granted = actions.get(account, ())
-        if granted or account in prizes or player.profile.outdated(time.time()):
-            old = player.profile
-            lobby.refresh(account)
-            show_changes(player, old, inventory="grant-item" in granted)
-            if "grant-cubes" in granted:
-                player.channel.send(views.cubes(player))
-    for lobby.notice, text in lobby.store.notices(lobby.notice).items():
-        lobby.show_notice(text)
-        lobby.store.tell_all(notice=[text])
-    lobby.tell(pack("Channel_DetectGhostToC"))
+    store = first.store
+    actions = store.give_grants()
+    prizes = store.award_prizes()
+    lobbies = (first, *others)
+    earlier = [store.net.there[key] for key in store.net.even if key < store.place.key]
+    for lobby in lobbies:
+        for account, player in lobby.players.items():
+            if any(account in there for there in earlier):
+                send_away([player], IN_USE, times=1)
+                player.channel.close()
+                continue
+            granted = actions.get(account, ())
+            if granted or account in prizes or player.profile.outdated(time.time()):
+                old = player.profile
+                lobby.refresh(account)
+                show_changes(player, old, inventory="grant-item" in granted)
+                if "grant-cubes" in granted:
+                    player.channel.send(views.cubes(player))
+        lobby.tell(pack("Channel_DetectGhostToC"))
+    for notice, text in store.notices(first.notice).items():
+        for lobby in lobbies:
+            lobby.notice = notice
+            lobby.show_notice(text)
+        store.tell_all(notice=[text])
 
 
 # ---- The lobby

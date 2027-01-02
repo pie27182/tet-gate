@@ -16,13 +16,12 @@ log = logging.getLogger("gate")
 
 
 class ClientLobby(Lobby):
-    def __init__(self, store, host: str):
-        super().__init__(store)
+    def __init__(self, store, host: str, number: int | None = None):
+        super().__init__(store, number)
         self.game_socket = dict(game_host=host, game_port=ports(self.number)[1])
         self.newcomers: list[Connection] = []       # who has not got the shop's goods yet
         self.notice = max(store.notices(0), default=0)      # the last that was shown
         self.tasks: set = set()
-        store.hears["notice"] = self.show_notice
 
     def tell(self, *batch: Message, but: Player | None = None) -> None:
         broadcast([player.channel for player in self.players.values() if player is not but], *batch)
@@ -75,5 +74,5 @@ def report(player: Client, request) -> None:
     player.reported = time.time()
     log.info("%s reports %r: %r", player.name, request.reported, request.reason)
     player.lobby.store.report(
-        player.name, request.reported, request.reason,
+        player.lobby.number, player.name, request.reported, request.reason,
         [[line.time, line.member, line.text] for line in request.chat[-50:]])

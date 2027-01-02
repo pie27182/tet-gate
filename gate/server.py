@@ -1,8 +1,7 @@
 """gate FOLDER [--host ADDRESS] [--web FOLDER] ...: a place for the players of Hangame Tetris.
 
-FOLDER is a place as bang has it, with "key" and "places". It is one channel of the game, and its
-number is that of its line in "places". The channels of all places are in the list that players get,
-and everything that they have is the same in all."""
+FOLDER is a place as bang has it, with "key" and "places". An optional "arenas" file puts channels
+on available places independently of the peer list. Players keep the same records in every place."""
 import argparse
 import asyncio
 import logging
@@ -80,10 +79,10 @@ async def run(options: argparse.Namespace) -> None:
     for each in signal.SIGINT, signal.SIGTERM:
         signal.signal(each, lambda *_: loop.call_soon_threadsafe(stop))
     async with listening(options) as lobby:
-        log.info("ready as channel %d", lobby.number)
+        log.info("ready for channels %s", ", ".join(str(number) for number in lobby.store.lobbies))
         while True:
             await asyncio.sleep(ROLL_CALL)
-            channel.call_the_roll(lobby)
+            channel.call_the_roll(*lobby.store.lobbies.values())
 
 
 @asynccontextmanager
@@ -92,38 +91,71 @@ async def listening(options: argparse.Namespace):
     net = Net(Place(options.folder))
     store = Store(net)
     host, _, port = net.place.places[net.place.key].rpartition(":")
-    lobby = ClientLobby(store, host or "127.0.0.1")
-    channel_port, game_port = ports(lobby.number)
+    peer_port = int(port or PLACES_PORT)
+    numbers = tuple(store.arenas) or (store.number,)
+    channel_ports = {port for number in numbers for port in ports(number)}
+    reserved = {DIRECTORY_PORT, ACCOUNTS_PORT, peer_port}
+    if options.web:
+        reserved.add(options.web_port)
+    if channel_ports & reserved or len(reserved) != 3 + bool(options.web):
+        store.close()
+        net.place.db.close()
+        raise ValueError("a channel, peer, accounts, directory or web port is already assigned in this place")
+    lobbies = store.lobbies = {number: ClientLobby(store, host or "127.0.0.1", number) for number in numbers}
+
+    def show_notice(text: str) -> None:
+        for lobby in lobbies.values():
+            lobby.show_notice(text)
+
+    def refresh(key: str) -> None:
+        for lobby in lobbies.values():
+            lobby.refresh(key)
+
+    store.hears["notice"] = show_notice
     accounts = Accounts(store)
-    services = {channel_port: partial(channel.serve, lobby), game_port: partial(game.serve, lobby),
-                DIRECTORY_PORT: partial(front.serve, store), ACCOUNTS_PORT: accounts.serve}
+    services = {DIRECTORY_PORT: partial(front.serve, store), ACCOUNTS_PORT: accounts.serve}
+    for number, lobby in lobbies.items():
+        channel_port, game_port = ports(number)
+        services[channel_port] = partial(channel.serve, lobby)
+        services[game_port] = partial(game.serve, lobby)
     if options.web:
         def find(port: int):
-            if port in services:
+            if port in (DIRECTORY_PORT, ACCOUNTS_PORT):
                 return services[port]
+            number = (port - ports(1)[0]) // 2 + 1
+            owner = store.channel_owners().get(number)
+            if owner == net.place.key:
+                return services.get(port)
             there = store.host_of(port)
             return there and partial(forward, there, port)
 
         services[options.web_port] = Door(
-            options.web, find, store.ranks, Site(store, accounts, lobby.refresh).answer,
+            options.web, find, store.ranks, Site(store, accounts, refresh).answer,
             options.site).serve
-    others = asyncio.create_task(net.run(options.host, int(port or PLACES_PORT)))
+    ready = asyncio.Event()
+    started = asyncio.create_task(ready.wait())
+    others = asyncio.create_task(net.run(options.host, peer_port, started=ready))
     servers = []
     try:
+        await asyncio.wait((others, started), return_when=asyncio.FIRST_COMPLETED)
+        if others.done():
+            others.result()
         for port, service in services.items():
             servers.append(await asyncio.start_server(
                 partial(guard, service), options.host, port,
                 ssl=certificate(options) if port in (ACCOUNTS_PORT, options.web_port) else None))
-        yield lobby
+        yield next(iter(lobbies.values()))
     finally:
         for server in servers:
             server.close()
-        await channel.close(lobby)
-        for player in lobby.players.values():
-            player.game = None                  # no more news of rooms
-        lobby.players.clear()
+        await asyncio.gather(*(channel.close(lobby) for lobby in lobbies.values()))
+        for lobby in lobbies.values():
+            for player in lobby.players.values():
+                player.game = None              # no more news of rooms
+            lobby.players.clear()
         others.cancel()
-        await asyncio.gather(others, return_exceptions=True)
+        started.cancel()
+        await asyncio.gather(others, started, return_exceptions=True)
         store.close()
         net.place.db.close()
 

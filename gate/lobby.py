@@ -56,8 +56,8 @@ class Room:
 
 
 class Lobby:
-    def __init__(self, store):
-        self.number = store.number              # of the channel
+    def __init__(self, store, number: int | None = None):
+        self.number = store.number if number is None else number
         self.store = store
         self.players: dict[str, Player] = {}    # by key
         self.rooms: dict[int, Room] = {}

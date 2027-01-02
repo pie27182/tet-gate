@@ -8,6 +8,7 @@ import secrets
 import sqlite3
 import time
 from bisect import bisect_left, bisect_right
+from collections import Counter
 from datetime import date
 
 import gibo
@@ -17,6 +18,7 @@ from naegong.profile import FORTY_LINES
 from naegong.rating import NAMES
 from naegong.settings import PRIZE_TP
 
+from . import arenas
 from .board import Board
 from .settings import CHANNEL_PORT, RANKED, RANKS_PAUSE, SCRYPT, TICKET_HOURS
 
@@ -47,6 +49,8 @@ def seed_of(account: str, password: str) -> str:
 class Store:
     def __init__(self, net: Net):
         self.net, self.place = net, net.place
+        self.arenas = arenas.load(self.place.folder / "arenas", self.place.places)
+        self.net.here["gate"] = list(self.arenas)
         self.db = sqlite3.connect(self.place.folder / "gate.db", isolation_level=None)
         self.db.execute("PRAGMA journal_mode = WAL")
         self.db.executescript(SCHEMA)
@@ -95,11 +99,33 @@ class Store:
 
     def channels(self) -> dict[int, tuple[str, int]]:
         """The address and the players of each that is there."""
-        return {number: (address.rpartition(":")[0], sum(
-                    len(name) == 64 for name in (
-                        self.net.here if key == self.place.key else self.net.there[key])))
-                for number, (key, address) in enumerate(self.place.places.items(), 1)
-                if key == self.place.key or key in self.net.links}
+        counts = self.channel_counts()
+        return {number: (self.place.places[key].rpartition(":")[0], counts[key][number])
+                for number, key in self.channel_owners(counts).items()}
+
+    def channel_counts(self) -> dict[str, Counter]:
+        presence = {**self.net.there, self.place.key: self.net.here}
+        return {key: Counter(where[0] for account, where in present.items()
+                             if len(account) == 64 and isinstance(where, list) and where)
+                for key, present in presence.items()}
+
+    def channel_owners(self, counts: dict[str, Counter] | None = None) -> dict[int, str]:
+        if not self.arenas:
+            return {number: key for number, key in enumerate(self.place.places, 1)
+                    if key == self.place.key or key in self.net.links}
+        available = [key for key, address in self.place.places.items()
+                     if address != "-" and (key == self.place.key or key in self.net.even)]
+        counts = self.channel_counts() if counts is None else counts
+        owners = {}
+        for number, preferred in self.arenas.items():
+            hosts = [key for key in available if key == self.place.key
+                     or number in self.net.there[key].get("gate", ())]
+            occupied = [key for key in hosts if counts[key][number]]
+            candidates = occupied or hosts
+            if candidates:
+                owners[number] = preferred if preferred in candidates else max(
+                    candidates, key=lambda key: hashlib.sha256(f"{number} {key}".encode()).digest())
+        return owners
 
     @property
     def hosts(self) -> list[str]:
@@ -170,15 +196,17 @@ class Store:
 
     # ---- who is where
 
-    async def arrive(self, key: str) -> bool:
+    async def arrive(self, key: str, channel: int) -> bool:
         """False if the player is in some channel already."""
         while not self.net.ready:
             await asyncio.sleep(0.2)
-        return await self.net.come(key, [self.number, None, None])
+        if self.channel_owners().get(channel) != self.place.key:
+            return False
+        return await self.net.come(key, [channel, None, None])
 
     def move(self, key: str, room: int | None = None, options: str | None = None) -> None:
         """Into a room, or back to the lobby."""
-        self.net.move(key, [self.number, room, options])
+        self.net.move(key, [self.net.here[key][0], room, options])
 
     def room(self, key: str) -> int | None:
         """None: in the lobby, or offline."""
@@ -194,17 +222,19 @@ class Store:
 
     # ---- games that somebody watches
 
-    def show_game(self, room: int, game: dict | None) -> None:
+    def show_game(self, channel: int, room: int, game: dict | None) -> None:
         """What those who watch it see of it; None: nobody does, or it is over."""
-        name = f"game {self.number} {room}"
+        name = f"game {channel} {room}"
         if game != self.net.here.get(name):
             self.net.move(name, game)
 
     def game(self, key: str) -> dict | None:
         """The one in the player's room."""
-        channel, room, _ = self._where(key)
-        found = self.net.find(f"game {channel} {room}")
-        return found and found[1]
+        found = self.net.find(key)
+        if found:
+            host, (channel, room, _) = found
+            here = self.net.here if host == self.place.key else self.net.there.get(host, {})
+            return here.get(f"game {channel} {room}")
 
     # ---- friends
 
@@ -337,9 +367,9 @@ class Store:
 
     # ---- reports, and what operators do (admin.py)
 
-    def report(self, reporter: str, reported: str, reason: str, chat: list[list[str]]) -> None:
+    def report(self, channel: int, reporter: str, reported: str, reason: str, chat: list[list[str]]) -> None:
         self.db.execute("INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?)", (
-            time.time(), self.number, reporter, reported, reason, json.dumps(chat)))
+            time.time(), channel, reporter, reported, reason, json.dumps(chat)))
 
     def notices(self, last: int) -> dict[int, str]:
         """Those after the last one."""
@@ -360,9 +390,10 @@ class Store:
     def award_prizes(self) -> set[str]:
         """The first active place seals one podium after all active places have caught up."""
         today = self.today
-        judge = next((key for key, address in self.place.places.items() if address != "-"), None)
-        if (today != self._prizes_on and judge == self.place.key
-                and self.place.others <= self.net.even):
+        judge = next((key for key, address in self.place.places.items()
+                      if address != "-" and (key == self.place.key or key in self.net.even
+                                            and "gate" in self.net.there[key])), None)
+        if today != self._prizes_on and judge == self.place.key and self.net.ready:
             closed = {(kind, start) for kind, start, _ in self.book.podiums}
             going = {gibo.day(record.time) for record, _ in self.place.ledger.going.values()}
             waiting = False
