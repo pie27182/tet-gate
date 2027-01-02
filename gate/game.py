@@ -344,7 +344,7 @@ def settle(room: Room) -> None:
     """Somebody is out: keep what the game brings those whose place is certain now, and end it
     when it is over."""
     match = room.match
-    booked = match.book(next(iter(match.teams)).lobby)
+    booked = match.book(next(iter(match.teams)).lobby, began=match.record.time)
     if match.over:
         records.end(match)
     elif booked:
