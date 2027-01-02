@@ -138,12 +138,14 @@ class SiteTest(ServerTest):
         profile = self.lobby.store.book.players[self.key("alice")].profile
         month = gibo.day(int(time.time()))[:7]
         profile.days = {f"{month}-{day:02}": Day(4, 50, 100 + day) for day in range(1, 12)}
+        profile.play_day, profile.play_streak = gibo.day(int(time.time())), 8
         for one, other in ("alice", "bobby"), ("bobby", "alice"):
             self.lobby.store.befriend(self.key(one), self.key(other))
         self.assertIn("error", await self.ask("attend", alice, days=20))
         me = (await self.ask("attend", alice, days=10))["me"]
         self.assertEqual((me["attendance"]["days"], me["attendance"]["stamps"]),
                          (list(range(1, 12)), 4))
+        self.assertEqual(me["attendance"]["streak"], 8)
         self.assertEqual([gift["taken"] for gift in me["attendance"]["gifts"]],
                          [True, False, False])
         self.assertEqual([gift["name"] for gift in me["gifts"]], ["출석의 달인"])

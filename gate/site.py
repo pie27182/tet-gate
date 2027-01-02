@@ -133,6 +133,7 @@ class Site:
                         free=profile.school_since and profile.school_since + SCHOOL_DAYS * 86400),
             attendance=dict(
                 month=profile.day[:7], days=sorted(int(day[8:]) for day in month),
+                streak=profile.current_play_streak,
                 stamps=sum(day.games for day in month.values()) // STAMP_GAMES,
                 gifts=[dict(days=days, code=code, name=PRODUCTS[code].name, taken=
                             f"{profile.day[:7]} {days}" in profile.attended)
