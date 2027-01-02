@@ -366,7 +366,7 @@ class RoomTest(ServerTest):
 
     async def test_rooms_a_day(self):
         alice = await self.player("alice")
-        for _ in range(DAILY_ROOMS):
+        for _ in range(12):
             await alice.create_room()
             alice.room.say("Room_ExitRoomToS")
             await alice.room.hear("Room_DeleteMemberToC")
@@ -810,7 +810,7 @@ class ShopTest(ServerTest):
                          [("T10004", "T", 14)])
         day = await alice.lobby.hear("Channel_OrderTypeDayCntInfoTetrisToC")
         self.assertEqual((day.hold, day.plus, day.rooms_allowed, day.tp_goal),
-                         (1, 0, DAILY_ROOMS, DAILY_POINTS))
+                         (1, 0, 12, DAILY_POINTS))
         for code, quantity in (("PP0HT10006D030", 1), ("no such", 1), ("PF0HT10005D003", 99)):
             self.assertEqual(await self.buy(alice, code, quantity), 1)
         alice.lobby.say("Shop_GetPointInfoToS", kind="TP")
