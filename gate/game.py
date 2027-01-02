@@ -197,6 +197,7 @@ def speed_level(player: Client, request) -> None:
     player.game.send(watch(ACKNOWLEDGED, sequence=request.sequence))
     player.game.send(watch(YOU_WATCH, value=player.watching))
     show_watchers(player.room)
+    show_game(player.room)
 
 
 def watch(kind: int, **fields) -> Message:
@@ -216,7 +217,7 @@ def show_watchers(room: Room) -> None:
 
 
 def show_game(room: Room) -> None:
-    """To the launchers of those who sit it out."""
+    """To the launchers of those who watch it."""
     room.host.lobby.store.show_game(room.number, views.game(room))
 
 

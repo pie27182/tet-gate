@@ -219,9 +219,10 @@ def board(match: Match) -> Message:
 
 
 def game(room: Room) -> dict | None:
-    """What the launchers of those who sit the room's game out show of it (friends.py)."""
+    """What the launchers of those who watch the room's game show of it (friends.py)."""
     match = room.match
-    viewers = [player.account for player in room.players if match and player not in match.teams]
+    viewers = [player.account for player in room.players
+               if match and player.watching and player not in match.teams]
     if not viewers:
         return None
 
